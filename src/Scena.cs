@@ -6,7 +6,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
-namespace TrasfICloud
+namespace MediaOnlineExtractor
 {
     /// <summary>La nuvola che si riempie e le foto che cadono nella cartella.</summary>
     sealed class Scena
@@ -109,7 +109,7 @@ namespace TrasfICloud
             string[] cielo = { "#9AD0FF", "#FFC9A3", "#C9C4F5" };
             string[] monte = { "#3E9B6E", "#C2553F", "#4D4A9C" };
             var c = new Canvas { Width = 40, Height = 44 };
-            c.Children.Add(new Rectangle { Width = 40, Height = 44, RadiusX = 3, RadiusY = 3, Fill = Brushes.White, Stroke = Pennello("#B9C7DE"), StrokeThickness = 1 });
+            c.Children.Add(new Rectangle { Width = 40, Height = 44, RadiusX = 3, RadiusY = 3, Fill = Brushes.White, Stroke = Pennello("#C5CBD3"), StrokeThickness = 1 });
             c.Children.Add(new Path { Fill = Pennello(cielo[v]), Data = Geometry.Parse("M4,4 H36 V33 H4 Z") });
             c.Children.Add(new Path { Fill = Pennello("#FFF3C4"), Data = Geometry.Parse("M24,12 A4,4 0 1 0 32,12 A4,4 0 1 0 24,12 Z") });
             c.Children.Add(new Path { Fill = Pennello(monte[v]), Data = Geometry.Parse("M4,33 V26 L14,15 L23,26 L28,21 L36,29 V33 Z") });

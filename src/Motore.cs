@@ -11,7 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-namespace TrasfICloud
+namespace MediaOnlineExtractor
 {
     /// <summary>Stato letto da icloudpd (GET /api/status).</summary>
     public sealed class StatoMotore
@@ -299,9 +299,9 @@ namespace TrasfICloud
     public sealed class AreaTemporanea
     {
 #if PROVA
-        internal const string Prefisso = "TrasfICloudProva-"; // la prova non tocca un programma vero aperto
+        internal const string Prefisso = "MediaOnlineExtractorProva-"; // la prova non tocca un programma vero aperto
 #else
-        internal const string Prefisso = "TrasfICloud-";
+        internal const string Prefisso = "MediaOnlineExtractor-";
 #endif
         readonly object estrazione = new object();
         public readonly string Radice, Exe;

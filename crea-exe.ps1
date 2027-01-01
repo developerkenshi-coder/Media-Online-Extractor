@@ -1,4 +1,4 @@
-﻿# Crea "Media Extractor for iCloud.exe" con il compilatore già presente in Windows (nessuna installazione).
+﻿# Crea "Media Online Extractor.exe" con il compilatore già presente in Windows (nessuna installazione).
 # -Prova crea invece la versione di test con il motore finto; con -MotoreVero, con quello ufficiale.
 param([switch]$Prova, [switch]$MotoreVero)
 $ErrorActionPreference = 'Stop'
@@ -16,7 +16,7 @@ $immagini = foreach ($lato in 256, 48, 32, 16) {
     $c = $v.RenderOpen()
     $c.PushTransform((New-Object Windows.Media.ScaleTransform ($lato / 256), ($lato / 256)))
     $pennello = { param($s) (New-Object Windows.Media.BrushConverter).ConvertFromString($s) }
-    $c.DrawGeometry((& $pennello '#1D66D6'), $null, [Windows.Media.Geometry]::Parse('M62,190 A46,46 0 0 1 44,101 A46,46 0 0 1 92,68 A60,60 0 0 1 200,88 A52,52 0 0 1 200,190 Z'))
+    $c.DrawGeometry((& $pennello '#0F766E'), $null, [Windows.Media.Geometry]::Parse('M62,190 A46,46 0 0 1 44,101 A46,46 0 0 1 92,68 A60,60 0 0 1 200,88 A52,52 0 0 1 200,190 Z'))
     $c.DrawGeometry((& $pennello '#FFC04A'), $null, [Windows.Media.Geometry]::Parse('M112,112 H144 V172 H176 L128,226 L80,172 H112 Z'))
     $c.Close()
     $b = New-Object Windows.Media.Imaging.RenderTargetBitmap $lato, $lato, 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
@@ -58,7 +58,7 @@ if ($Prova -and -not $MotoreVero) {
         Invoke-WebRequest 'https://github.com/icloud-photos-downloader/icloud_photos_downloader/releases/download/v1.37.1/icloudpd-1.37.1-windows-amd64.exe' -OutFile $motore -UseBasicParsing
     }
     if ((Get-FileHash $motore -Algorithm SHA256).Hash -ne $atteso) { throw 'Il motore icloudpd non corrisponde a quello ufficiale' }
-    $exe = Join-Path $uscita 'Media Extractor for iCloud.exe'
+    $exe = Join-Path $uscita 'Media Online Extractor.exe'
     if ($Prova) { $exe = Join-Path $uscita 'prova-motore-vero.exe'; $define = '/define:PROVA' }
 }
 

@@ -1,4 +1,4 @@
-# Media Extractor for iCloud
+# Media Online Extractor
 
 Programma portable per Windows che scarica foto e video da iCloud, anche da più account insieme. È un'interfaccia grafica per [icloudpd](https://github.com/icloud-photos-downloader/icloud_photos_downloader), che fa tutto il lavoro con iCloud.
 
@@ -19,7 +19,7 @@ Non cancella e non modifica nulla su iCloud.
 
 ## Uso
 
-Serve Windows 10 o 11 a 64 bit. Scarica `Media Extractor for iCloud.exe` dalle Releases e aprilo: non richiede installazione.
+Serve Windows 10 o 11 a 64 bit. Scarica `Media Online Extractor.exe` dalle Releases e aprilo: non richiede installazione.
 
 L'exe non ha una firma digitale. Se Windows mostra un avviso, scegli "Ulteriori informazioni", poi "Esegui comunque".
 
@@ -41,7 +41,7 @@ Su Windows, senza installare nulla:
 powershell -ExecutionPolicy Bypass -File crea-exe.ps1
 ```
 
-Lo script scarica icloudpd 1.37.1 dalla pagina ufficiale, ne controlla l'impronta SHA-256 e crea `uscita\Media Extractor for iCloud.exe` con il compilatore già presente in Windows.
+Lo script scarica icloudpd 1.37.1 dalla pagina ufficiale, ne controlla l'impronta SHA-256 e crea `uscita\Media Online Extractor.exe` con il compilatore già presente in Windows.
 
 Da Mac o Linux non si può compilare. Ci pensa GitHub Actions: a ogni push crea l'exe, che si scarica dalla scheda Actions. Con un tag come `v1.1.0` lo pubblica anche nelle Releases.
 

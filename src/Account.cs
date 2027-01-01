@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 
-namespace TrasfICloud
+namespace MediaOnlineExtractor
 {
     public enum Passo { Accesso, Codice, Riepilogo, Download }
 

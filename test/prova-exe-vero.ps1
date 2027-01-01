@@ -1,4 +1,4 @@
-﻿# Prova un exe con il motore ufficiale (Media Extractor for iCloud.exe o prova-motore-vero.exe). Un proxy inesistente blocca la rete: nulla arriva ad Apple.
+﻿# Prova un exe con il motore ufficiale (Media Online Extractor.exe o prova-motore-vero.exe). Un proxy inesistente blocca la rete: nulla arriva ad Apple.
 param([string]$Exe)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\guida.ps1"
@@ -16,5 +16,5 @@ try {
 }
 finally {
     Stop-Prova; Start-Sleep 1
-    "residui -> cartelle $(@(Get-ChildItem $env:TEMP -Directory -Filter 'TrasfICloud*-*').Count), processi $(@(Get-Process icloudpd -ErrorAction SilentlyContinue).Count)"
+    "residui -> cartelle $(@(Get-ChildItem $env:TEMP -Directory -Filter 'MediaOnlineExtractor*-*').Count), processi $(@(Get-Process icloudpd -ErrorAction SilentlyContinue).Count)"
 }

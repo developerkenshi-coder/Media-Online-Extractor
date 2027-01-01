@@ -1,6 +1,6 @@
 # Licenze di terze parti
 
-`Media Extractor for iCloud.exe` contiene, senza modifiche, l'eseguibile ufficiale di icloudpd 1.37.1 per Windows.
+`Media Online Extractor.exe` contiene, senza modifiche, l'eseguibile ufficiale di icloudpd 1.37.1 per Windows.
 
 ## icloudpd
 

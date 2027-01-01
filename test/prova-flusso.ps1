@@ -63,7 +63,7 @@ try {
 finally {
     Stop-Prova
     Start-Sleep 1
-    "residui -> cartelle $(@(Get-ChildItem $env:TEMP -Directory -Filter 'TrasfICloudProva-*').Count), processi $(@(Get-Process | Where-Object { $_.Path -like '*TrasfICloudProva-*' }).Count)"
+    "residui -> cartelle $(@(Get-ChildItem $env:TEMP -Directory -Filter 'MediaOnlineExtractorProva-*').Count), processi $(@(Get-Process | Where-Object { $_.Path -like '*MediaOnlineExtractorProva-*' }).Count)"
     'password negli argomenti -> ' + [bool](Select-String -Path $traccia -Pattern 'giusta|sbagliata' -Quiet)
     Get-Content $traccia | Select-Object -Last 1
 }

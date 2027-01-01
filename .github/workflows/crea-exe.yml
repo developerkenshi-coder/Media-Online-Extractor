@@ -19,12 +19,12 @@ jobs:
         run: ./crea-exe.ps1
       - uses: actions/upload-artifact@v5
         with:
-          name: Media Extractor for iCloud
-          path: uscita/Media Extractor for iCloud.exe
+          name: Media Online Extractor
+          path: uscita/Media Online Extractor.exe
           if-no-files-found: error
       - name: Pubblica nelle Releases
         if: startsWith(github.ref, 'refs/tags/v')
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME "uscita/Media Extractor for iCloud.exe" --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME "uscita/Media Online Extractor.exe" --generate-notes

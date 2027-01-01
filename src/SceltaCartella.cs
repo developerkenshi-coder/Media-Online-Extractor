@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace TrasfICloud
+namespace MediaOnlineExtractor
 {
     /// <summary>Finestra moderna di Windows per scegliere una cartella.</summary>
     public static class SceltaCartella

@@ -21,11 +21,11 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
 
-[assembly: AssemblyTitle("Media Extractor for iCloud")]
-[assembly: AssemblyProduct("Media Extractor for iCloud")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyTitle("Media Online Extractor")]
+[assembly: AssemblyProduct("Media Online Extractor")]
+[assembly: AssemblyVersion("2.0.0.0")]
 
-namespace TrasfICloud
+namespace MediaOnlineExtractor
 {
     static class Programma
     {
@@ -37,7 +37,7 @@ namespace TrasfICloud
             {
                 if (!prima)
                 {
-                    MessageBox.Show("Il programma è già aperto.", "Media Extractor for iCloud");
+                    MessageBox.Show("Il programma è già aperto.", "Media Online Extractor");
                     return;
                 }
                 var app = new Application();
