@@ -162,6 +162,21 @@ try {
     Invoke-El SideAction; Use-Zip 1; Import-Zip
     Assert-Uguale 'foto completata, di nuovo' (Get-Testo ProgressSaved) 'File salvati ora: 0'
 
+    # --- le foto da completare si scrivono una volta sola: sui dischi lenti è il grosso del tempo
+    $r = New-Object Random 1; $pesanti = [ordered]@{}
+    foreach ($i in 1..6) {
+        $testa = New-Jpeg 'Teal'; $foto = New-Object byte[] (10MB); $r.NextBytes($foto); $testa.CopyTo($foto, 0)
+        $pesanti["$anno/pesante$i.jpg"] = $foto; $pesanti["$anno/pesante$i.jpg.supplemental-metadata.json"] = (Json "pesante$i.jpg" 2)
+    }
+    New-Zip 'takeout-20260112T101010Z-001.zip' $pesanti
+    Invoke-El SideAction; Use-Zip 1
+    $prima = (Get-CimInstance Win32_Process -Filter "ProcessId=$($script:proc.Id)").WriteTransferCount
+    Import-Zip
+    $scritti = ((Get-CimInstance Win32_Process -Filter "ProcessId=$($script:proc.Id)").WriteTransferCount - $prima) / 60MB
+    "scritture -> $([Math]::Round($scritti, 2)) volte il peso delle foto"
+    Assert-Uguale 'foto pesante completata' ([Text.Encoding]::ASCII.GetString((Get-Exif "$dest\2024\02\pesante6.jpg" 0x9003)).Substring(0, 10)) '2024:02:15'
+    Assert-Uguale 'foto scritte una volta sola' ($scritti -lt 1.2) 'True'
+
     # --- zip grandi di Google: prima arriva solo la seconda parte, senza le date, poi tutte e due
     $film = [byte[]]((0, 0, 0, 24) + [Text.Encoding]::ASCII.GetBytes('ftypisom resto del video')); $mov = [byte[]]((0, 0, 0, 20) + [Text.Encoding]::ASCII.GetBytes('ftypqt  resto'))
     $due = [ordered]@{ "$anno/tardi.jpg" = 'tardi'; "$anno/PXL_1.RAW-01.MP.COVER" = $film }
