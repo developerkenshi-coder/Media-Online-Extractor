@@ -45,8 +45,8 @@ $r = @([Activator]::CreateInstance($chiave, @($programma, [uint32]2)), $null); [
 Assert-Uguale 'nome del programma' $r[1] 'Media Online Extractor'
 $r = @([Activator]::CreateInstance($chiave, @($programma, [uint32]9)), [uint32]0); [void]$iv.GetMethod('GetUnsignedIntegerValue').Invoke($valori, $r)
 Assert-Uguale 'accesso richiesto (sola lettura)' ('{0:X8}' -f $r[1]) '80000000'
-$r = @([Activator]::CreateInstance($chiave, @($programma, [uint32]9)), [uint64]0)
-Assert-Uguale 'valore di un altro tipo, senza eccezioni' ($iv.GetMethod('GetUnsignedLargeIntegerValue').Invoke($valori, $r) -lt 0) 'True'
+$r = @([Activator]::CreateInstance($chiave, @($programma, [uint32]77)), [uint64]0)
+Assert-Uguale 'dato che manca, senza eccezioni' ($iv.GetMethod('GetUnsignedLargeIntegerValue').Invoke($valori, $r) -lt 0) 'True'
 
 Start-Prova $exe
 try {
