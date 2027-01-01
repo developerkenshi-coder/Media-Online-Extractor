@@ -153,7 +153,9 @@ namespace MediaOnlineExtractor
             }
             catch (InvalidDataException) { return null; }
             if (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return ".jpg";
-            if (Encoding.ASCII.GetString(b, 4, 4) != "ftyp") return null;
+            string blocco = Encoding.ASCII.GetString(b, 4, 4);
+            if (blocco == "wide" || blocco == "mdat" || blocco == "moov") return ".mov"; // QuickTime può non avere ftyp
+            if (blocco != "ftyp") return null;
             string marca = Encoding.ASCII.GetString(b, 8, 4);
             return marca == "qt  " ? ".mov" : marca.StartsWith("hei") || marca == "mif1" ? ".heic" : ".mp4";
         }

@@ -185,7 +185,7 @@ try {
     Assert-Uguale 'senza la prima parte' "$(Test-Path "$dest\2024\Senza mese\tardi.jpg"), $(Test-Path "$dest\2024\Senza mese\PXL_1.RAW-01.MP.COVER.mp4")" 'True, True'
     New-Zip 'takeout-20260115T101010Z-001.zip' ([ordered]@{
         "$anno/tardi.jpg.supplemental-metadata.json" = (Json 'tardi.jpg' 10); "$anno/PXL_1.RAW-01.MP.COVER.jpg.supplemental-metadata.json" = (Json 'PXL_1.RAW-01.MP.COVER.jpg' 10)
-        "$anno/IMG_7_MP" = $mov; "$anno/PXL_2.MP" = $film; "$anno/PXL_2.MP.jpg" = 'foto mossa'; "$anno/PXL_2.MP.jpg.supplemental-metadata.json" = (Json 'PXL_2.MP.jpg' 11)
+        "$anno/IMG_7_MP" = $mov; "$anno/IMG_8_MP" = [byte[]]((0, 0, 0, 8) + [Text.Encoding]::ASCII.GetBytes('wide resto')); "$anno/PXL_2.MP" = $film; "$anno/PXL_2.MP.jpg" = 'foto mossa'; "$anno/PXL_2.MP.jpg.supplemental-metadata.json" = (Json 'PXL_2.MP.jpg' 11)
         "$anno/grande à.jpg" = 'grande' * 500; "$anno/grande à.jpg.supplemental-metadata.json" = (Json 'grande à.jpg' 12)
     })
     Convert-Zip64 'takeout-20260115T101010Z-001.zip'
@@ -193,10 +193,10 @@ try {
     try { $letto.Entries[0].Open().Dispose(); $net = 'letto' } catch { $net = 'non letto' } finally { $letto.Dispose() }
     Assert-Uguale 'lo zip riproduce il difetto di .NET' $net 'non letto'
     Invoke-El SideAction; Use-Zip 2
-    Assert-Uguale 'zip64, conteggi' "$(Get-Testo CountTotal) / $(Get-Testo CountPhotos) / $(Get-Testo CountVideos)" '6 / 3 / 3'
+    Assert-Uguale 'zip64, conteggi' "$(Get-Testo CountTotal) / $(Get-Testo CountPhotos) / $(Get-Testo CountVideos)" '7 / 3 / 4'
     Import-Zip
-    Assert-Uguale 'zip64, salvati' (Get-Testo ProgressSaved) 'File salvati ora: 6'
-    Assert-Uguale 'zip64, file' ((Get-ChildItem "$dest\2024\1[012]\*", "$dest\2024\Senza mese" -File | Where-Object Name -ne 'orfana.png' | ForEach-Object { $_.FullName.Substring($dest.Length + 6) } | Sort-Object) -join '|') '10\PXL_1.RAW-01.MP.COVER.mp4|10\tardi.jpg|11\PXL_2.MP.jpg|11\PXL_2.MP.mp4|12\grande à.jpg|Senza mese\IMG_7_MP.mov'
+    Assert-Uguale 'zip64, salvati' (Get-Testo ProgressSaved) 'File salvati ora: 7'
+    Assert-Uguale 'zip64, file' ((Get-ChildItem "$dest\2024\1[012]\*", "$dest\2024\Senza mese" -File | Where-Object Name -ne 'orfana.png' | ForEach-Object { $_.FullName.Substring($dest.Length + 6) } | Sort-Object) -join '|') '10\PXL_1.RAW-01.MP.COVER.mp4|10\tardi.jpg|11\PXL_2.MP.jpg|11\PXL_2.MP.mp4|12\grande à.jpg|Senza mese\IMG_7_MP.mov|Senza mese\IMG_8_MP.mov'
     Assert-Uguale 'zip64, contenuto' ([IO.File]::ReadAllText("$dest\2024\12\grande à.jpg") -ceq ('grande' * 500)) 'True'
     Assert-Uguale 'zip64, zip rimasti' (Get-Zip) ''
 
