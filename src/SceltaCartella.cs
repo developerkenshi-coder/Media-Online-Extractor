@@ -13,7 +13,7 @@ namespace MediaOnlineExtractor
             {
                 d.SetOptions(0x20 | 0x40 | 0x800); // PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST
                 d.SetTitle(titolo);
-                d.SetOkButtonLabel("Scegli questa cartella");
+                d.SetOkButtonLabel(Testi.T("Scegli questa cartella"));
                 Guid iid = typeof(IShellItem).GUID;
                 IShellItem item;
                 if (!string.IsNullOrEmpty(iniziale) && SHCreateItemFromParsingName(iniziale, IntPtr.Zero, ref iid, out item) == 0)

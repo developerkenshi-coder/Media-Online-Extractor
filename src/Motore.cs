@@ -295,7 +295,7 @@ namespace MediaOnlineExtractor
 
     /// <summary>
     /// Cartella temporanea con il motore (uno per tutti), cancellata alla chiusura, e cartella dei dati
-    /// con la sessione Apple di ogni account: alla chiusura restano solo quelle degli account ricordati.
+    /// con la sessione Apple di ogni account: alla chiusura restano solo quelle degli account ricordati, cifrate.
     /// </summary>
     public sealed class AreaTemporanea
     {
@@ -339,16 +339,30 @@ namespace MediaOnlineExtractor
             }
         }
 
-        public void NuovaSessione(int numero) { Cancella(Sessione(numero)); }
+        public void NuovaSessione(int numero)
+        {
+            Cancella(Sessione(numero));
+            if (File.Exists(Sessione(numero) + ".dat")) File.Delete(Sessione(numero) + ".dat");
+        }
 
         public void Rimuovi(int numero) { Cancella(Cartella(numero)); }
 
-        /// <summary>Cancella le sessioni rimaste da una chiusura brusca, tranne quelle degli account ricordati.</summary>
+        /// <summary>Apre le sessioni degli account ricordati e cancella quelle rimaste da una chiusura brusca.</summary>
         public void TieniSessioni(IEnumerable<int> numeri)
         {
             if (!Directory.Exists(Dati)) return;
             var tenute = new HashSet<string>(numeri.Select(Sessione), StringComparer.OrdinalIgnoreCase);
             foreach (var d in Directory.GetDirectories(Dati, "account*")) if (!tenute.Contains(d)) Cancella(d);
+            foreach (var f in Directory.GetFiles(Dati, "account*.dat")) if (!tenute.Contains(Path.ChangeExtension(f, null))) File.Delete(f);
+            // dopo una chiusura brusca c'è già la cartella, più recente del file cifrato
+            foreach (var d in tenute) if (!Directory.Exists(d)) Memoria.Decifra(d);
+        }
+
+        /// <summary>Alla chiusura: della sessione resta solo la copia cifrata.</summary>
+        public void Cifra(int numero)
+        {
+            string d = Sessione(numero);
+            if (Directory.Exists(d) && Memoria.Cifra(d)) Cancella(d);
         }
 
         public void Elimina() { Cancella(Radice); }

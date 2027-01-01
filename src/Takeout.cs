@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -23,12 +24,13 @@ namespace MediaOnlineExtractor
         static readonly HashSet<string> TipiFoto = Tipi("jpg jpeg jpe png gif bmp webp heic heif avif jxl tif tiff dng cr2 cr3 crw nef nrw arw srf sr2 orf rw2 raf pef srw rwl raw x3f gpr insp ico");
         static readonly HashSet<string> TipiAccessori = Tipi("json html");
 
-        // la cartella ha il nome nella lingua dell'account: Google Foto, Google Photos, Google Fotos, Zdjęcia Google...
-        // shortcut: riconosce solo le lingue con "foto/photo/zdj", ampliare se un'esportazione risulta senza foto
-        static readonly Regex RxCartellaFoto = new Regex("photo|foto|фото|zdj", RegexOptions.IgnoreCase);
-        static readonly Regex RxAnno = new Regex(@"\b((?:18|19|20)\d\d)$");
+        // la cartella delle foto ha il nome nella lingua dell'account: si riconosce dai JSON accanto alle foto, in ogni lingua
+        static readonly Regex RxJsonFoto = new Regex(@"\.(jpe?g|heic|heif|png|gif|webp|mp4|mov|dng)(\.[a-z-]*)?(\(\d+\))?\.json$", RegexOptions.IgnoreCase);
+        // senza nemmeno un JSON resta il nome, nelle lingue più comuni
+        static readonly Regex RxCartellaFoto = new Regex("photo|foto|фото|zdj|写真|照片|相片|フォト|포토|사진", RegexOptions.IgnoreCase);
+        static readonly Regex RxAnno = new Regex(@"(?<!\d)((?:18|19|20)\d\d)(?!\d)");
         static readonly Regex RxNumerato = new Regex(@"^(.+)(\(\d+\))(\.[^.]*)?$");
-        static readonly Regex RxModificata = new Regex(@"^(.+)-(?:edited|modificat[oa]|bearbeitet|modifié|editad[oa])(\(\d+\))?(\.[^.]+)$", RegexOptions.IgnoreCase);
+        static readonly Regex RxModificata = new Regex(@"^(.+)-[^-]+?(\(\d+\))?(\.[^.]+)$"); // IMG-modificato.jpg, in ogni lingua
         static readonly Regex RxParte = new Regex(@"^(takeout-.+)-(\d{3})(?: ?\(\d+\))?\.zip$", RegexOptions.IgnoreCase);
         static readonly Regex RxRiservato = new Regex(@"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", RegexOptions.IgnoreCase);
 
@@ -43,7 +45,6 @@ namespace MediaOnlineExtractor
         readonly bool[] daTenere;
         readonly List<Media> media = new List<Media>();
         readonly Dictionary<string, ZipArchiveEntry> json = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, List<string>> salvati = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         volatile bool annullato;
         bool altriServizi, sconosciuti, partiMancanti;
         int senzaData;
@@ -52,6 +53,8 @@ namespace MediaOnlineExtractor
         public volatile int Totale, Video, Fatti, Salvati, Falliti;
         public volatile string FileCorrente = "";
         public volatile bool DiscoPieno;
+        /// <summary>Spazio occupato da foto e video una volta estratti.</summary>
+        public long Byte;
         /// <summary>Che cosa succederà agli zip, da dire prima di importare.</summary>
         public string Avvertenza { get; private set; }
 
@@ -60,6 +63,8 @@ namespace MediaOnlineExtractor
             zip = file;
             daTenere = new bool[file.Count];
         }
+
+        static string T(string testo) { return Testi.T(testo); }
 
         static HashSet<string> Tipi(string elenco) { return new HashSet<string>(elenco.Split(' ').Select(t => "." + t), StringComparer.OrdinalIgnoreCase); }
 
@@ -75,6 +80,23 @@ namespace MediaOnlineExtractor
                     .Select(f => f.FullName).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
             }
             catch (Exception) { return new List<string>(); } // cartella non disponibile: resta "Scegli i file"
+        }
+
+        /// <summary>Le parti arrivano una alla volta: prima di importare da soli si aspetta che non ne arrivino più.</summary>
+        public static bool Ferme(IEnumerable<string> file)
+        {
+            double attesa = 600;
+#if PROVA
+            attesa = double.Parse(Environment.GetEnvironmentVariable("FINTO_ATTESA") ?? "600");
+#endif
+            try
+            {
+                var cartella = new DirectoryInfo(CartellaDownload());
+                return !cartella.EnumerateFiles().Any(f => f.Extension == ".crdownload" || f.Extension == ".part" || f.Extension == ".partial") &&
+                    file.All(f => (DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds > attesa);
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         public static string CartellaDownload()
@@ -95,6 +117,7 @@ namespace MediaOnlineExtractor
             var archivi = new List<ZipArchive>();
             try
             {
+                var voci = new List<KeyValuePair<int, ZipArchiveEntry>>();
                 for (int i = 0; i < zip.Count; i++)
                 {
                     string nome = Path.GetFileName(zip[i]);
@@ -102,13 +125,16 @@ namespace MediaOnlineExtractor
                     {
                         var a = ZipFile.OpenRead(zip[i]);
                         archivi.Add(a);
-                        foreach (var v in a.Entries) Classifica(v, i);
+                        foreach (var v in a.Entries) voci.Add(new KeyValuePair<int, ZipArchiveEntry>(i, v));
                     }
-                    catch (InvalidDataException) { throw new InvalidDataException("Il file " + nome + " è incompleto o danneggiato. Scaricalo di nuovo."); }
-                    catch (FileNotFoundException) { throw new FileNotFoundException("Non trovo più il file " + nome + "."); }
-                    catch (IOException) { throw new IOException("Non riesco ad aprire il file " + nome + ". Controlla che il download sia finito."); }
+                    catch (InvalidDataException) { throw new InvalidDataException(T("Il file ") + nome + T(" è incompleto o danneggiato. Scaricalo di nuovo.")); }
+                    catch (FileNotFoundException) { throw new FileNotFoundException(T("Non trovo più il file ") + nome + "."); }
+                    catch (IOException) { throw new IOException(T("Non riesco ad aprire il file ") + nome + T(". Controlla che il download sia finito.")); }
                 }
+                var foto = new HashSet<string>(voci.Select(v => v.Value.FullName.Split('/', '\\')).Where(p => p.Length > 3 && RxJsonFoto.IsMatch(p[p.Length - 1])).Select(p => p[1]));
+                foreach (var v in voci) Classifica(v.Value, v.Key, foto);
                 foreach (var m in media) TrovaJson(m);
+                Byte = media.Sum(m => m.Voce.Length);
                 Totale = media.Count;
                 Video = media.Count(m => TipiVideo.Contains(m.Tipo));
                 CercaPartiMancanti();
@@ -117,7 +143,7 @@ namespace MediaOnlineExtractor
             catch (Exception) { foreach (var a in archivi) a.Dispose(); throw; }
         }
 
-        void Classifica(ZipArchiveEntry v, int i)
+        void Classifica(ZipArchiveEntry v, int i, HashSet<string> cartelleFoto)
         {
             var parti = v.FullName.Split('/', '\\');
             string nome = parti[parti.Length - 1];
@@ -128,10 +154,10 @@ namespace MediaOnlineExtractor
                 if (!TipiAccessori.Contains(tipo)) altriServizi = daTenere[i] = true;
                 return;
             }
-            if (!RxCartellaFoto.IsMatch(parti[1])) { altriServizi = daTenere[i] = true; return; }
+            if (!cartelleFoto.Contains(parti[1]) && !RxCartellaFoto.IsMatch(parti[1])) { altriServizi = daTenere[i] = true; return; }
             string cartella = string.Join("/", parti, 0, parti.Length - 1);
             if (TipiFoto.Contains(tipo) || TipiVideo.Contains(tipo)) media.Add(new Media { Voce = v, Cartella = cartella, Nome = nome, Tipo = tipo });
-            else if (!TipiAccessori.Contains(tipo)) { sconosciuti = daTenere[i] = true; Errori.Add("Tipo di file non riconosciuto: " + v.FullName); }
+            else if (!TipiAccessori.Contains(tipo)) { sconosciuti = daTenere[i] = true; Errori.Add(T("Tipo di file non riconosciuto: ") + v.FullName); }
             else if (!json.ContainsKey(cartella + "/" + nome)) json.Add(cartella + "/" + nome, v);
         }
 
@@ -145,10 +171,10 @@ namespace MediaOnlineExtractor
             }
             partiMancanti = mancanti.Count > 0;
             var motivi = new List<string>();
-            if (partiMancanti) motivi.Add("Mancano delle parti dell'esportazione (" + string.Join(", ", mancanti.Take(5)) + "). Scaricale e scegli di nuovo i file, oppure continua: gli zip saranno conservati.");
-            else motivi.Add("Alla fine restano solo foto e video: i file zip importati vanno nel Cestino.");
-            if (altriServizi) motivi.Add("Restano quelli che contengono anche dati di altri servizi Google.");
-            if (sconosciuti) motivi.Add("Restano quelli con file che non riconosco come foto o video.");
+            if (partiMancanti) motivi.Add(T("Mancano delle parti dell'esportazione (") + string.Join(", ", mancanti.Take(5)) + T("). Scaricale e scegli di nuovo i file, oppure continua: gli zip saranno conservati."));
+            else motivi.Add(T("Alla fine restano solo foto e video: i file zip importati vanno nel Cestino."));
+            if (altriServizi) motivi.Add(T("Restano quelli che contengono anche dati di altri servizi Google."));
+            if (sconosciuti) motivi.Add(T("Restano quelli con file che non riconosco come foto o video."));
             Avvertenza = string.Join(" ", motivi);
         }
 
@@ -195,23 +221,39 @@ namespace MediaOnlineExtractor
             for (int l = pieno.Length; l >= Math.Min(nome.Length, minimo); l--) yield return pieno.Substring(0, l);
         }
 
-        /// <summary>Data dello scatto (UTC) e nome originale. La data è null se il JSON manca o non la contiene.</summary>
-        static DateTime? LeggiJson(Media m, out string titolo)
+        sealed class Dati
         {
-            titolo = null;
-            if (m.Json == null) return null;
+            public DateTime? Scatto; // UTC
+            public string Titolo, Descrizione;
+            public double? Latitudine, Longitudine, Altitudine;
+        }
+
+        static Dati LeggiJson(Media m)
+        {
+            var r = new Dati();
+            if (m.Json == null) return r;
             try
             {
                 Dictionary<string, object> d;
-                using (var r = new StreamReader(m.Json.Open(), Encoding.UTF8)) d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(r.ReadToEnd());
+                using (var s = new StreamReader(m.Json.Open(), Encoding.UTF8)) d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(s.ReadToEnd());
                 object o;
-                if (d.TryGetValue("title", out o)) titolo = o as string;
-                if (!d.TryGetValue("photoTakenTime", out o)) return null;
+                if (d.TryGetValue("title", out o)) r.Titolo = o as string;
+                if (d.TryGetValue("description", out o)) r.Descrizione = o as string;
+                if (d.TryGetValue("geoData", out o) && o is Dictionary<string, object>)
+                {
+                    var g = (Dictionary<string, object>)o;
+                    double lat = Convert.ToDouble(g["latitude"], CultureInfo.InvariantCulture), lon = Convert.ToDouble(g["longitude"], CultureInfo.InvariantCulture);
+                    // zero e zero vuol dire "posizione sconosciuta"
+                    if ((lat != 0 || lon != 0) && Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180) { r.Latitudine = lat; r.Longitudine = lon; }
+                    if (g.TryGetValue("altitude", out o)) r.Altitudine = Convert.ToDouble(o, CultureInfo.InvariantCulture);
+                }
+                if (!d.TryGetValue("photoTakenTime", out o)) return r;
                 long secondi = long.Parse((string)((Dictionary<string, object>)o)["timestamp"], CultureInfo.InvariantCulture);
                 var data = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(secondi);
-                return data.Year < 1800 ? (DateTime?)null : data;
+                if (data.Year >= 1800) r.Scatto = data;
             }
-            catch (Exception) { return null; } // JSON rovinato: la foto si salva lo stesso, senza data
+            catch (Exception) { } // JSON rovinato: vale quello che si è letto fin lì
+            return r;
         }
 
         // ------------------------------------------------------------ importazione
@@ -223,18 +265,19 @@ namespace MediaOnlineExtractor
 
         public void Annulla() { annullato = true; }
 
-        public void Importa(string destinazione)
+        public void Importa(string destinazione, bool completa)
         {
             var archivi = Apri();
+            importati = new Importati();
             try
             {
-                try { foreach (var f in Directory.GetFiles(destinazione, "*" + Parziale, SearchOption.AllDirectories)) File.Delete(f); } // resti di un'interruzione
+                try { foreach (var f in Directory.GetFiles(destinazione, "*" + Parziale + "*", SearchOption.AllDirectories)) File.Delete(f); } // resti di un'interruzione
                 catch (UnauthorizedAccessException) { }
                 // prima le foto con la data: le copie senza JSON (album) si riconoscono da quelle già salvate
                 foreach (var m in media.OrderBy(x => x.Json == null))
                 {
                     if (annullato) return;
-                    try { Salva(m, destinazione); }
+                    try { Salva(m, destinazione, completa); }
                     catch (OperationCanceledException) { return; }
                     catch (Exception ex)
                     {
@@ -246,79 +289,98 @@ namespace MediaOnlineExtractor
                     Fatti++;
                 }
             }
-            finally { foreach (var a in archivi) a.Dispose(); }
+            finally { importati.Scrivi(); foreach (var a in archivi) a.Dispose(); }
         }
+        Importati importati;
 
-        void Salva(Media m, string destinazione)
+        void Salva(Media m, string destinazione, bool completa)
         {
-            string titolo;
-            DateTime? data = LeggiJson(m, out titolo);
+            var dati = LeggiJson(m);
             string nome = Pulisci(m.Nome);
-            if (m.NomeOriginale && titolo != null && string.Equals(Path.GetExtension(Pulisci(titolo)), Path.GetExtension(nome), StringComparison.OrdinalIgnoreCase)) nome = Pulisci(titolo);
+            if (m.NomeOriginale && dati.Titolo != null && string.Equals(Path.GetExtension(Pulisci(dati.Titolo)), Path.GetExtension(nome), StringComparison.OrdinalIgnoreCase)) nome = Pulisci(dati.Titolo);
             FileCorrente = nome;
 
-            string cartella;
-            if (data != null)
-            {
-                var locale = data.Value.ToLocalTime();
-                cartella = Path.Combine(destinazione, locale.ToString("yyyy", CultureInfo.InvariantCulture), locale.ToString("MM", CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                string chiave = m.Nome + "|" + m.Voce.Length;
-                if (salvati.ContainsKey(chiave) && salvati[chiave].Any(f => Uguali(m.Voce, f))) return;
-                var anno = RxAnno.Match(m.Cartella);
-                cartella = anno.Success ? Path.Combine(destinazione, anno.Groups[1].Value, "Senza mese") : Path.Combine(destinazione, "Senza data");
-                senzaData++;
-            }
-            Directory.CreateDirectory(cartella);
+            uint crc = Crc(m.Voce);
+            string chiave = crc.ToString("x8") + "|" + m.Voce.Length + "|" + m.Nome;
+            // senza JSON basta che la stessa foto sia già nella destinazione, in qualunque mese
+            if (importati.Contiene(chiave, dati.Scatto == null ? null : Cartella(m, destinazione, dati.Scatto), destinazione)) return;
 
-            string file;
-            for (int n = 1; ; n++)
-            {
-                file = Path.Combine(cartella, n == 1 ? nome : Path.GetFileNameWithoutExtension(nome) + " (" + n + ")" + Path.GetExtension(nome));
-                if (!File.Exists(file)) { Estrai(m.Voce, file, data); Salvati++; break; }
-                if (Uguali(m.Voce, file)) break; // già importata, o copia dentro un album
-            }
-            string k = m.Nome + "|" + m.Voce.Length;
-            if (!salvati.ContainsKey(k)) salvati.Add(k, new List<string>());
-            salvati[k].Add(file);
-        }
-
-        void Estrai(ZipArchiveEntry v, string file, DateTime? data)
-        {
-            string parziale = file + Parziale;
+            string parziale = Path.Combine(destinazione, Guid.NewGuid().ToString("N") + Parziale);
             try
             {
-                using (var da = v.Open())
-                using (var a = new FileStream(parziale, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    var b = new byte[1 << 17];
-                    int n;
-                    while ((n = da.Read(b, 0, b.Length)) > 0)
-                    {
-                        if (annullato) throw new OperationCanceledException();
-                        a.Write(b, 0, n);
-                    }
-                    if (a.Length != v.Length) throw new InvalidDataException("il file nello zip è incompleto");
-                }
+                Estrai(m.Voce, parziale, crc);
+                DateTime? data = dati.Scatto ?? Metadati.Data(parziale, m.Tipo);
+                if (completa && Metadati.Jpeg(nome)) Metadati.Completa(parziale, data, dati.Latitudine, dati.Longitudine, dati.Altitudine, dati.Descrizione);
                 if (data != null)
                 {
                     try { File.SetCreationTimeUtc(parziale, data.Value); File.SetLastWriteTimeUtc(parziale, data.Value); }
                     catch (ArgumentOutOfRangeException) { } // data che il disco non sa rappresentare
                 }
-                File.Move(parziale, file);
+                string cartella = Cartella(m, destinazione, data);
+                Directory.CreateDirectory(cartella);
+                string file;
+                for (int n = 1; ; n++)
+                {
+                    file = Path.Combine(cartella, n == 1 ? nome : Path.GetFileNameWithoutExtension(nome) + " (" + n + ")" + Path.GetExtension(nome));
+                    if (!File.Exists(file)) { File.Move(parziale, file); Salvati++; if (data == null) senzaData++; break; }
+                    if (Uguali(parziale, file)) break; // già importata, o copia dentro un album
+                }
+                importati.Aggiungi(chiave, file);
             }
-            catch (Exception) { File.Delete(parziale); throw; }
+            finally { File.Delete(parziale); }
         }
 
-        bool Uguali(ZipArchiveEntry v, string file)
+        static string Cartella(Media m, string destinazione, DateTime? data)
         {
-            var info = new FileInfo(file);
-            if (!info.Exists || info.Length != v.Length) return false;
-            using (var x = new BufferedStream(v.Open(), 1 << 17))
-            using (var y = new BufferedStream(info.OpenRead(), 1 << 17))
+            if (data != null)
             {
+                var locale = data.Value.ToLocalTime();
+                return Path.Combine(destinazione, locale.ToString("yyyy", CultureInfo.InvariantCulture), locale.ToString("MM", CultureInfo.InvariantCulture));
+            }
+            var anno = RxAnno.Match(m.Cartella.Substring(m.Cartella.LastIndexOf('/') + 1));
+            return anno.Success ? Path.Combine(destinazione, anno.Groups[1].Value, T("Senza mese")) : Path.Combine(destinazione, T("Senza data"));
+        }
+
+        // .NET Framework legge l'impronta dallo zip ma non la controlla e non la mostra
+        static readonly FieldInfo CampoCrc = typeof(ZipArchiveEntry).GetField("_crc32", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        static uint Crc(ZipArchiveEntry v)
+        {
+            if (CampoCrc == null) throw new NotSupportedException("CRC");
+            return (uint)CampoCrc.GetValue(v);
+        }
+
+        void Estrai(ZipArchiveEntry v, string file, uint atteso)
+        {
+            uint crc = 0;
+            using (var da = v.Open())
+            using (var a = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var b = new byte[1 << 17];
+                int n;
+                while ((n = da.Read(b, 0, b.Length)) > 0)
+                {
+                    if (annullato) throw new OperationCanceledException();
+                    crc = RtlComputeCrc32(crc, b, n);
+                    a.Write(b, 0, n);
+                }
+                if (a.Length != v.Length || crc != atteso) throw new InvalidDataException(T("il file nello zip è danneggiato"));
+            }
+        }
+        [DllImport("ntdll.dll")] static extern uint RtlComputeCrc32(uint parziale, byte[] dati, int lungo);
+
+        /// <summary>Due JPEG sono uguali se lo è l'immagine: i dati aggiunti da questo programma non contano.</summary>
+        bool Uguali(string uno, string due)
+        {
+            using (var x = new BufferedStream(File.OpenRead(uno), 1 << 17))
+            using (var y = new BufferedStream(File.OpenRead(due), 1 << 17))
+            {
+                long i = -1, j = -1;
+                if (Metadati.Jpeg(due)) { i = Metadati.InizioImmagine(x); j = Metadati.InizioImmagine(y); }
+                if (i < 0 || j < 0) i = j = 0;
+                if (x.Length - i != y.Length - j) return false;
+                x.Position = i;
+                y.Position = j;
                 int a, n = 0;
                 do
                 {
@@ -327,6 +389,71 @@ namespace MediaOnlineExtractor
                     if (a != y.ReadByte()) return false;
                 } while (a >= 0);
                 return true;
+            }
+        }
+
+        /// <summary>
+        /// Foto già importate, riconosciute dall'impronta nello zip: una seconda importazione non deve rileggerle.
+        /// Vale solo se il file è ancora al suo posto e non è cambiato.
+        /// </summary>
+        sealed class Importati
+        {
+            static readonly string Percorso = Path.Combine(AreaTemporanea.Dati, "importati.txt");
+            static readonly object blocco = new object(); // più account possono importare insieme
+
+            readonly Dictionary<string, List<string[]>> note = new Dictionary<string, List<string[]>>();
+            readonly List<string> nuove = new List<string>();
+
+            public Importati()
+            {
+                lock (blocco)
+                    if (File.Exists(Percorso))
+                        foreach (var riga in File.ReadLines(Percorso)) Ricorda(riga.Split('\t'));
+            }
+
+            void Ricorda(string[] r)
+            {
+                if (r.Length != 4) return;
+                List<string[]> l;
+                if (!note.TryGetValue(r[0], out l)) note.Add(r[0], l = new List<string[]>());
+                l.Add(r);
+            }
+
+            public bool Contiene(string chiave, string cartella, string destinazione)
+            {
+                List<string[]> l;
+                if (!note.TryGetValue(chiave, out l)) return false;
+                return l.Any(r => (cartella != null ? string.Equals(Path.GetDirectoryName(r[1]), cartella, StringComparison.OrdinalIgnoreCase)
+                        : r[1].StartsWith(destinazione.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) && Firma(r[1]) == r[2] + "\t" + r[3]);
+            }
+
+            static string Firma(string file)
+            {
+                var f = new FileInfo(file);
+                return f.Exists ? f.Length + "\t" + f.LastWriteTimeUtc.Ticks : null;
+            }
+
+            public void Aggiungi(string chiave, string file)
+            {
+                string riga = chiave + "\t" + file + "\t" + Firma(file);
+                Ricorda(riga.Split('\t'));
+                nuove.Add(riga);
+                if (nuove.Count >= 200) Scrivi();
+            }
+
+            public void Scrivi()
+            {
+                lock (blocco)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(AreaTemporanea.Dati);
+                        File.AppendAllLines(Percorso, nuove);
+                    }
+                    catch (IOException) { } // serve solo a fare prima
+                    catch (UnauthorizedAccessException) { }
+                    nuove.Clear();
+                }
             }
         }
 
@@ -354,10 +481,10 @@ namespace MediaOnlineExtractor
                 SHFileOperation(ref op);
                 if (!File.Exists(zip[i])) tolti++;
             }
-            string nota = tolti == zip.Count ? "I file zip sono nel Cestino: svuotalo per liberare spazio."
-                : (tolti > 0 ? "File zip nel Cestino: " + tolti + ". " : "") + "File zip conservati: " + (zip.Count - tolti) + "." +
-                    (partiMancanti ? " Mancano delle parti dell'esportazione." : altriServizi ? " Contengono anche dati di altri servizi Google." : sconosciuti ? " Contengono file che non riconosco come foto o video." : "");
-            if (senzaData > 0) nota += " Foto e video senza la data di Google: " + Account.N(senzaData) + ", in \"Senza mese\" o \"Senza data\".";
+            string nota = tolti == zip.Count ? T("I file zip sono nel Cestino: svuotalo per liberare spazio.")
+                : (tolti > 0 ? T("File zip nel Cestino: ") + tolti + ". " : "") + T("File zip conservati: ") + (zip.Count - tolti) + "." +
+                    (partiMancanti ? T(" Mancano delle parti dell'esportazione.") : altriServizi ? T(" Contengono anche dati di altri servizi Google.") : sconosciuti ? T(" Contengono file che non riconosco come foto o video.") : "");
+            if (senzaData > 0) nota += T(" Foto e video senza la data di Google: ") + Account.N(senzaData) + T(", in \"Senza mese\" o \"Senza data\".");
             return nota;
         }
 

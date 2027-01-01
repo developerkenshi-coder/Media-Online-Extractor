@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -20,6 +20,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Media Online Extractor")]
 [assembly: AssemblyProduct("Media Online Extractor")]
@@ -30,29 +31,37 @@ namespace MediaOnlineExtractor
     static class Programma
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] argomenti)
         {
             bool prima;
             using (var mostra = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + AreaTemporanea.Prefisso + "mostra"))
             using (new Mutex(true, "Local\\" + AreaTemporanea.Prefisso + "istanza-unica", out prima))
             {
+                bool nascosto = argomenti.Contains(Avvio.Nascosto);
                 if (!prima)
                 {
+                    if (nascosto) return;
                     // già aperto, forse in background: gli chiede di mostrarsi e gli cede il primo piano
                     AllowSetForegroundWindow(-1);
                     mostra.Set();
                     return;
                 }
-                var app = new Application();
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; // la finestra può restare nascosta
+                var impostazioni = Memoria.LeggiImpostazioni();
+                string lingua = impostazioni.Lingua;
+#if PROVA
+                if (lingua == "") lingua = Environment.GetEnvironmentVariable("FINTO_LINGUA") ?? "it"; // non quella del PC delle prove
+#endif
+                Testi.Imposta(lingua);
                 Window w;
-                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("finestra.xaml"))
-                    w = (Window)XamlReader.Load(s);
-                var finestra = new Finestra(w);
+                using (var s = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("finestra.xaml")))
+                    w = (Window)XamlReader.Parse(Testi.Finestra(s.ReadToEnd()));
+                var finestra = new Finestra(w, impostazioni);
                 ThreadPool.RegisterWaitForSingleObject(mostra, delegate { w.Dispatcher.BeginInvoke(new Action(finestra.Riapri)); }, null, -1, false);
 #if PROVA
                 FotoDiProva(w);
 #endif
-                app.Run(w);
+                if (nascosto) app.Run(); else app.Run(w);
             }
         }
         [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processo);
@@ -94,10 +103,14 @@ namespace MediaOnlineExtractor
         readonly ListBox lista;
         readonly TextBox email, codice, destinazione;
         readonly PasswordBox password;
-        readonly CheckBox ogniOra, ricorda;
+        readonly CheckBox ricorda;
+        readonly ComboBox controllo;
         readonly RadioButton iCloud, google;
         readonly System.Windows.Forms.NotifyIcon icona;
-        readonly HashSet<Account> avvisati = new HashSet<Account>(); // già segnalati mentre la finestra era nascosta
+        readonly Dictionary<Account, string> avvisati = new Dictionary<Account, string>(); // l'ultima notizia già vista o segnalata
+        readonly Impostazioni impostazioni;
+        readonly DispatcherTimer dominio = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        static readonly int[] Intervalli = { 0, 30, 60, 360, 1440 };
 
         Account scelto;
         Account mostrato;      // ultimo disegnato, per spostare il cursore solo quando cambia pagina
@@ -105,6 +118,7 @@ namespace MediaOnlineExtractor
         bool disegno, chiusura;
         List<KeyValuePair<string, string>> telefoniMostrati;
 
+        static string T(string testo) { return Testi.T(testo); }
         T F<T>(string nome) where T : class { return (T)w.FindName(nome); }
         Button B(string nome) { return F<Button>(nome); }
         void Testo(string nome, string testo) { F<TextBlock>(nome).Text = testo ?? ""; }
@@ -112,16 +126,19 @@ namespace MediaOnlineExtractor
         /// <summary>Testo che compare solo quando c'è qualcosa da dire.</summary>
         void Avviso(string nome, string testo) { Testo(nome, testo); Mostra(nome, testo != null); }
 
-        public Finestra(Window finestra)
+        public Finestra(Window finestra, Impostazioni scelte)
         {
             w = finestra;
+            impostazioni = scelte;
+            Tema.Applica(w, impostazioni.Tema);
             scena = new Scena(w);
             lista = F<ListBox>("Accounts");
             email = F<TextBox>("Email");
             password = F<PasswordBox>("Password");
             codice = F<TextBox>("Code");
             destinazione = F<TextBox>("Destination");
-            ogniOra = F<CheckBox>("Watch");
+            controllo = F<ComboBox>("Watch");
+            controllo.ItemsSource = new[] { T("Mai"), T("Ogni 30 minuti"), T("Ogni ora"), T("Ogni 6 ore"), T("Ogni giorno") };
             ricorda = F<CheckBox>("Remember");
             iCloud = F<RadioButton>("ServiceICloud");
             google = F<RadioButton>("ServiceGoogle");
@@ -130,8 +147,8 @@ namespace MediaOnlineExtractor
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("icona.ico"))
                 icona = new System.Windows.Forms.NotifyIcon { Icon = new System.Drawing.Icon(s, System.Windows.Forms.SystemInformation.SmallIconSize), Text = w.Title };
             icona.ContextMenuStrip = new System.Windows.Forms.ContextMenuStrip();
-            icona.ContextMenuStrip.Items.Add("Apri", null, delegate { Riapri(); });
-            icona.ContextMenuStrip.Items.Add("Chiudi del tutto", null, async delegate { if (InCorso() > 0) { Riapri(); ChiediChiusura(); } else await Esci(); });
+            icona.ContextMenuStrip.Items.Add(T("Apri"), null, delegate { Riapri(); });
+            icona.ContextMenuStrip.Items.Add(T("Chiudi del tutto"), null, async delegate { if (InCorso() > 0) { Riapri(); ChiediChiusura(); } else await Esci(); });
             icona.DoubleClick += delegate { Riapri(); };
             icona.BalloonTipClicked += delegate { Riapri(); };
             icona.Visible = true;
@@ -147,14 +164,13 @@ namespace MediaOnlineExtractor
             };
             B("AddButton").Click += delegate { Aggiungi(); };
 
-            email.TextChanged += delegate { if (disegno) return; scelto.ScriviEmail(email.Text); Disegna(); };
+            email.TextChanged += delegate { if (disegno) return; scelto.ScriviEmail(email.Text); Disegna(); dominio.Stop(); dominio.Start(); };
+            dominio.Tick += delegate { dominio.Stop(); RiconosciDominio(scelto); };
             password.PasswordChanged += delegate { if (!disegno) scelto.Password = password.Password; };
             codice.TextChanged += delegate { PulisciCodice(); if (!disegno) scelto.Codice = codice.Text; };
             destinazione.TextChanged += delegate { if (!disegno) { scelto.Destinazione = destinazione.Text; scelto.ErroreRiepilogo = null; Avviso("SummaryError", null); } InfoDestinazione(); };
+            controllo.SelectionChanged += delegate { if (!disegno) { scelto.Minuti = Intervalli[controllo.SelectedIndex]; Salva(); } };
             // Checked e Unchecked, non Click: valgono anche per le tecnologie assistive
-            RoutedEventHandler spunta = delegate { if (!disegno) { scelto.OgniOra = ogniOra.IsChecked == true; Salva(); } };
-            ogniOra.Checked += spunta;
-            ogniOra.Unchecked += spunta;
             RoutedEventHandler ricordami = delegate { if (!disegno) { scelto.Ricorda = ricorda.IsChecked == true; Salva(); } };
             ricorda.Checked += ricordami;
             ricorda.Unchecked += ricordami;
@@ -183,16 +199,32 @@ namespace MediaOnlineExtractor
             B("SideAction").Click += async delegate { await AzioneSecondaria(); };
             B("LoginCopy").Click += delegate { CopiaRegistro(); };
             B("ProgressCopy").Click += delegate { CopiaRegistro(); };
+            PreparaOpzioni();
+            PreparaImpostazioni();
             w.Closing += InChiusura;
             B("CloseHide").Click += delegate { Nascondi(); };
             B("CloseExit").Click += async delegate { await Esci(); };
             B("CloseCancel").Click += delegate { Mostra("CloseOverlay", false); };
-            // spegnimento del PC: nessuna domanda, i motori si chiudono con il programma
-            Application.Current.SessionEnding += delegate { Salva(); chiusura = true; icona.Visible = false; };
+            // spegnimento del PC: nessuna domanda e poco tempo
+            Application.Current.SessionEnding += delegate
+            {
+                if (chiusura) return;
+                Salva();
+                chiusura = true;
+                icona.Visible = false;
+                Task.WaitAll(elenco.Select(a => Task.Run(new Action(a.ChiudiSubito))).ToArray(), 4000);
+            };
             w.Loaded += delegate { email.Focus(); };
+            UserPreferenceChangedEventHandler coloriCambiati = delegate { w.Dispatcher.BeginInvoke(new Action(delegate { if (!chiusura) Tema.Applica(w, impostazioni.Tema); })); };
+            SystemEvents.UserPreferenceChanged += coloriCambiati;
+            w.Dispatcher.ShutdownStarted += delegate { SystemEvents.UserPreferenceChanged -= coloriCambiati; };
             var cerca = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             cerca.Tick += async delegate { await Task.WhenAll(elenco.ToList().Select(a => a.CercaZip())); };
             cerca.Start();
+            var novita = new DispatcherTimer { Interval = TimeSpan.FromHours(24) };
+            novita.Tick += delegate { CercaAggiornamenti(); };
+            novita.Start();
+            CercaAggiornamenti();
             Ripristina();
         }
 
@@ -205,13 +237,34 @@ namespace MediaOnlineExtractor
             foreach (var r in ricordi) Nuovo(r.Numero).Carica(r);
             if (elenco.Count == 0) { Aggiungi(); return; }
             lista.SelectedIndex = 0;
-            await Task.WhenAll(elenco.Where(a => !a.Google).ToList().Select(a => a.Accedi()));
+            await Task.WhenAll(elenco.ToList().Select(a => a.Inizia()));
         }
 
         void Salva()
         {
             if (chiusura) return;
             Mostra("RememberError", !Memoria.Scrivi(elenco.Select(a => a.DaRicordare).Where(r => r != null).ToList()));
+        }
+
+        /// <summary>Per gli indirizzi aziendali il servizio si capisce da chi gestisce la posta del dominio.</summary>
+        async void RiconosciDominio(Account a)
+        {
+            string indirizzo = a.Email;
+            var m = Regex.Match(indirizzo, @"@([a-z0-9-]+(?:\.[a-z0-9-]+)+)\s*$", RegexOptions.IgnoreCase);
+            if (!m.Success || a.ServizioScelto || a.Google) return;
+            var s = await Task.Run(delegate { return Dominio.Riconosci(m.Groups[1].Value); });
+            // nel frattempo può essere cambiato tutto
+            if (s == null || chiusura || a.Email != indirizzo || a.ServizioScelto || a.Passo != Passo.Accesso || a.AttesaAccesso != null) return;
+            a.Servizio = s.Value;
+            if (a == scelto) Disegna();
+        }
+
+        async void CercaAggiornamenti()
+        {
+            string nuova = await Task.Run(delegate { return Aggiornamenti.Cerca(); });
+            if (nuova == null || chiusura) return;
+            B("UpdateLink").Content = T("Nuova versione ") + nuova + T(": scaricala");
+            Mostra("UpdateLink", true);
         }
 
         void ScegliServizio(Servizio s)
@@ -256,6 +309,7 @@ namespace MediaOnlineExtractor
             int i = elenco.IndexOf(a);
             if (i < 0) return;
             elenco.RemoveAt(i);
+            avvisati.Remove(a);
             if (elenco.Count == 0) Aggiungi(); else lista.SelectedIndex = Math.Min(i, elenco.Count - 1);
             Generale();
         }
@@ -280,21 +334,27 @@ namespace MediaOnlineExtractor
             long fatti = dl.Sum(a => (long)a.Contati), tutti = dl.Sum(a => (long)a.DaContare);
             bool finiti = dl.Count > 0 && dl.All(a => a.Percento == 100);
             int pc = finiti ? 100 : tutti == 0 ? 0 : (int)Math.Min(99, 100 * fatti / tutti);
-            Avviso("Overall", dl.Count < 2 ? null : "In tutto " + pc + "%, " + Account.N((int)fatti) + " di " + Account.N((int)tutti));
+            Avviso("Overall", dl.Count < 2 ? null : T("In tutto ") + pc + "%, " + Account.N((int)fatti) + T(" di ") + Account.N((int)tutti));
             w.TaskbarItemInfo.ProgressState = dl.Count == 0 ? TaskbarItemProgressState.None : attivi || finiti ? TaskbarItemProgressState.Normal : TaskbarItemProgressState.Paused;
             w.TaskbarItemInfo.ProgressValue = pc / 100.0;
             B("AddButton").IsEnabled = elenco.Count < MassimoAccount;
             TieniSveglio(attivi);
             int pronti = elenco.Count(a => a.Pronto);
-            B("StartAll").Content = "Scarica tutti (" + pronti + ")";
+            B("StartAll").Content = T("Scarica tutti (") + pronti + ")";
             Mostra("StartAll", pronti > 1);
-            B("StartButton").Content = (scelto.Google ? "Importa " : "Scarica ") + (pronti > 1 ? "solo questo" : "tutto");
+            B("StartButton").Content = pronti > 1 ? (scelto.Google ? T("Importa ") : T("Scarica ")) + T("solo questo") : scelto.Google ? T("Importa ") + T("tutto") : Filtrato(scelto) || !scelto.Scelte.TuttaLaLibreria ? T("Scarica") : T("Scarica tutto");
             icona.Text = w.Title + (attivi ? ": " + pc + "%" : "");
             Salva();
 
-            avvisati.RemoveWhere(a => w.IsVisible || !a.ServeAttenzione);
-            if (w.IsVisible) return;
-            foreach (var a in elenco) if (a.ServeAttenzione && avvisati.Add(a)) icona.ShowBalloonTip(10000, a.Nome, a.Riassunto, System.Windows.Forms.ToolTipIcon.Info);
+            foreach (var a in elenco)
+            {
+                string notizia = a.Notizia, vista;
+                // durante un controllo periodico la notizia manca solo per un momento: non va ripetuta
+                if (notizia == null) { if (!a.Scaricando) avvisati.Remove(a); continue; }
+                if (avvisati.TryGetValue(a, out vista) && vista == notizia) continue;
+                avvisati[a] = notizia;
+                if (!w.IsVisible) icona.ShowBalloonTip(10000, a.Nome, notizia, System.Windows.Forms.ToolTipIcon.Info);
+            }
         }
 
         // ------------------------------------------------------------ disegno dell'account scelto
@@ -319,6 +379,7 @@ namespace MediaOnlineExtractor
                 scena.Mostra(a, a != mostrato);
             }
             finally { disegno = false; }
+            if (inOpzioni != null) AggiornaOpzioni();
 
             if (a == mostrato && a.Passo == passoMostrato) return;
             mostrato = a;
@@ -336,10 +397,10 @@ namespace MediaOnlineExtractor
             google.IsChecked = a.Google;
             iCloud.IsEnabled = google.IsEnabled = !attesa;
             Mostra("PasswordPanel", !a.Google);
-            B("LoginButton").Content = a.Google ? "Continua" : "Accedi";
+            B("LoginButton").Content = a.Google ? T("Continua") : T("Accedi");
             Testo("LoginPrivacy", a.Google
-                ? "L'accesso a Google avviene solo nel tuo browser: qui non serve la password. Programma indipendente, non realizzato da Google."
-                : "La password viene inviata soltanto ad Apple e non viene salvata su questo computer. Alla chiusura l'accesso viene cancellato, se non scegli di ricordare l'account. Programma indipendente, non realizzato da Apple.");
+                ? T("L'accesso a Google avviene solo nel tuo browser: qui non serve la password. Programma indipendente, non realizzato da Google.")
+                : T("La password viene inviata soltanto ad Apple e non viene salvata su questo computer. Alla chiusura l'accesso viene cancellato, se non scegli di ricordare l'account. Programma indipendente, non realizzato da Apple."));
             email.IsEnabled = password.IsEnabled = B("LoginButton").IsEnabled = !attesa;
             Avviso("LoginBusy", a.AttesaAccesso);
             Testo("LoginError", a.ErroreAccesso);
@@ -367,7 +428,7 @@ namespace MediaOnlineExtractor
                 var tel = t;
                 var b = new Button();
                 b.Style = (Style)w.FindResource("Link");
-                b.Content = "Invia un SMS al numero " + tel.Value;
+                b.Content = T("Invia un SMS al numero ") + tel.Value;
                 b.Click += delegate { a.InviaSms(tel); };
                 numeri.Children.Add(b);
             }
@@ -376,9 +437,9 @@ namespace MediaOnlineExtractor
         void DisegnaEsportazione(Account a)
         {
             Testo("ExportAccount", a.Email);
-            Testo("ExportFound", a.Zip.Count > 0 ? (a.Zip.Count == 1 ? "1 file: " : a.Zip.Count + " file: ") + string.Join(", ", a.Zip.Select(Path.GetFileName))
-                : elenco.Count(x => x.Google) > 1 ? "Ci sono più account Google: scegli tu i file di questo."
-                : "Nessuno, per ora. Puoi lasciare il programma in background: ti avviso quando li trovo.");
+            Testo("ExportFound", a.Zip.Count > 0 ? (a.Zip.Count == 1 ? T("1 file: ") : a.Zip.Count + T(" file: ")) + string.Join(", ", a.Zip.Select(Path.GetFileName))
+                : elenco.Count(x => x.Google) > 1 ? T("Ci sono più account Google: scegli tu i file di questo.")
+                : T("Nessuno, per ora. Puoi lasciare il programma in background: ti avviso quando li trovo."));
             Avviso("ExportError", a.ErroreEsportazione);
             B("UseZips").IsEnabled = a.Zip.Count > 0;
         }
@@ -387,17 +448,18 @@ namespace MediaOnlineExtractor
         {
             bool pronto = a.Totale >= 0;
             Testo("Account", a.Email);
-            Testo("SummaryTitle", !pronto ? "Conto foto e video…" : a.Totale == 0 ? "Nessuna foto su iCloud" : a.Google ? "Pronto a importare" : "Pronto a scaricare");
+            Testo("SummaryTitle", !pronto ? T("Conto foto e video…") : a.Totale == 0 ? T("Nessuna foto su iCloud") : a.Google ? T("Pronto a importare") : T("Pronto a scaricare"));
             Testo("CountTotal", pronto ? Account.N(a.Totale) : "…");
             bool divisi = pronto && a.Video >= 0 && a.Video <= a.Totale;
-            string ignoto = a.ConteggiChiusi ? "n.d." : "…";
+            string ignoto = a.ConteggiChiusi ? T("n.d.") : "…";
             Testo("CountVideos", divisi ? Account.N(a.Video) : ignoto);
             Testo("CountPhotos", divisi ? Account.N(a.Totale - a.Video) : ignoto);
             if (destinazione.Text != a.Destinazione) destinazione.Text = a.Destinazione;
-            ogniOra.IsChecked = a.OgniOra;
-            Mostra("Watch", !a.Google);
+            controllo.SelectedIndex = Math.Max(0, Array.IndexOf(Intervalli, a.Minuti));
+            Mostra("WatchBox", !a.Google);
+            Testo("OptionsSummary", RiassuntoScelte(a));
             Mostra("ChangeZips", a.Google);
-            Avviso("SummaryNote", a.Google ? a.NotaRiepilogo : null);
+            Avviso("SummaryNote", a.NotaRiepilogo ?? (Filtrato(a) ? T("I numeri qui sopra non tengono conto di tipo e date: scarico solo quello che corrisponde.") : null));
             Avviso("SummaryError", a.ErroreRiepilogo);
             B("StartButton").IsEnabled = a.Pronto;
         }
@@ -407,19 +469,197 @@ namespace MediaOnlineExtractor
             Testo("ProgressAccount", a.Email);
             Testo("ProgressTitle", a.Titolo);
             Testo("ProgressCount", Account.N(a.Contati));
-            Testo("ProgressOf", "elementi controllati su " + Account.N(a.DaContare));
+            Testo("ProgressOf", T("elementi controllati su ") + Account.N(a.DaContare));
             Testo("ProgressFile", a.FileCorrente);
-            Testo("ProgressSaved", "File salvati ora: " + Account.N(a.Salvati) + (a.Falliti > 0 ? "   Non riusciti: " + Account.N(a.Falliti) : ""));
+            Testo("ProgressSaved", T("File salvati ora: ") + Account.N(a.Salvati) + (a.Falliti > 0 ? T("   Non riusciti: ") + Account.N(a.Falliti) : ""));
             Avviso("ProgressNote", a.Nota);
             F<ProgressBar>("Bar").Value = a.Percento;
             Mostra("ProgressCopy", a.DettagliDownload);
             bool fermo = a.Esito == Esito.Fermo || a.Esito == Esito.Incompleto;
             bool googleFinito = a.Google && a.Esito == Esito.Finito;
             Mostra("ProgressLogout", fermo || googleFinito);
-            B("MainAction").Content = fermo ? "Riprendi" : "Apri cartella";
-            B("SideAction").Content = fermo ? "Cambia cartella" : googleFinito ? "Importa altri file" : a.Esito == Esito.Finito ? "Esci dall'account" : "Ferma";
+            B("MainAction").Content = fermo ? T("Riprendi") : T("Apri cartella");
+            B("SideAction").Content = fermo ? T("Cambia cartella") : googleFinito ? T("Importa altri file") : a.Esito == Esito.Finito ? T("Esci dall'account") : T("Ferma");
             B("SideAction").IsEnabled = a.Esito != Esito.InFermata;
             B("MainAction").IsEnabled = !a.InAvvio;
+        }
+
+        // ------------------------------------------------------------ opzioni dell'account
+
+        Account inOpzioni;
+        readonly HashSet<string> fonti = new HashSet<string>();
+        List<string> fontiMostrate;
+
+        static bool Filtrato(Account a) { return !a.Google && (a.Scelte.Tipo != Tipo.Tutto || a.Scelte.Dal != null || a.Scelte.Al != null); }
+
+        static string Giorno(string iso) { return iso == null ? "" : DateTime.ParseExact(iso, "yyyy-MM-dd", null).ToString("d", Testi.Cultura); }
+
+        static string RiassuntoScelte(Account a)
+        {
+            var s = a.Scelte;
+            if (a.Google) return s.Automatico ? T("Importo da solo le nuove esportazioni") : "";
+            var parti = new List<string> { new[] { T("Foto e video"), T("Solo foto"), T("Solo video") }[(int)s.Tipo] };
+            if (s.Dal != null) parti.Add(T("dal ") + Giorno(s.Dal));
+            if (s.Al != null) parti.Add(T("al ") + Giorno(s.Al));
+            if (!s.TuttaLaLibreria) parti.AddRange(s.Fonti.Select(f => NomeFonte(a, f)));
+            return string.Join(", ", parti);
+        }
+
+        static string NomeFonte(Account a, string f)
+        {
+            if (f == "") return T("Tutta la libreria personale");
+            if (f.StartsWith(Scelte.Libreria))
+            {
+                int i = a.Librerie == null || a.Librerie.Count < 2 ? -1 : a.Librerie.IndexOf(f.Substring(Scelte.Libreria.Length));
+                return T("Libreria condivisa") + (i < 0 ? "" : " " + (i + 1));
+            }
+            string nome = f.Substring(Scelte.Album.Length);
+            switch (nome) // le cartelle di Apple, che icloudpd chiama in inglese
+            {
+                case "Videos": nome = T("Video"); break;
+                case "Favorites": nome = T("Preferiti"); break;
+                case "Screenshots": nome = T("Schermate"); break;
+                case "Panoramas": nome = T("Panoramiche"); break;
+                case "Bursts": nome = T("Sequenze"); break;
+                case "Slo-mo": nome = T("Rallentatore"); break;
+                case "Hidden": nome = T("Nascosti"); break;
+            }
+            return T("Album ") + nome;
+        }
+
+        void PreparaOpzioni()
+        {
+            F<ComboBox>("OptType").ItemsSource = new[] { T("Foto e video"), T("Solo foto"), T("Solo video") };
+            B("OptionsButton").Click += async delegate { await ApriOpzioni(); };
+            B("OptOk").Click += delegate { Applica(); };
+            B("OptCancel").Click += delegate { ChiudiOpzioni(null); };
+        }
+
+        async Task ApriOpzioni()
+        {
+            var a = inOpzioni = scelto;
+            fonti.Clear();
+            fonti.UnionWith(a.Scelte.Fonti);
+            fontiMostrate = null;
+            F<ComboBox>("OptType").SelectedIndex = (int)a.Scelte.Tipo;
+            F<TextBox>("OptFrom").Text = Giorno(a.Scelte.Dal);
+            F<TextBox>("OptTo").Text = Giorno(a.Scelte.Al);
+            Testo("OptDateHint", T("Facoltativi. Scrivi le date così: ") + DateTime.Today.ToString("d", Testi.Cultura));
+            Testo("OptCompleteText", a.Google ? T("Scrivi data, posizione e descrizione nelle foto JPEG che non le hanno") : T("Scrivi la data di scatto nelle foto JPEG che non l'hanno"));
+            F<CheckBox>("OptComplete").IsChecked = a.Scelte.Completa;
+            F<CheckBox>("OptAuto").IsChecked = a.Scelte.Automatico;
+            Avviso("OptError", null);
+            Mostra("OptICloud", !a.Google);
+            Mostra("OptAuto", a.Google);
+            Mostra("OptionsOverlay", true);
+            AggiornaOpzioni();
+            if (a.Google) F<CheckBox>("OptAuto").Focus(); else F<ComboBox>("OptType").Focus();
+            await a.LeggiElenchi();
+        }
+
+        void AggiornaOpzioni()
+        {
+            var a = inOpzioni;
+            if (a != scelto || a.Passo != Passo.Riepilogo) { inOpzioni = null; Mostra("OptionsOverlay", false); return; } // sessione scaduta nel frattempo
+            Testo("OptBusy", a.LetturaElenchi ? T("Leggo librerie condivise e album…") : a.ErroreElenchi);
+            var tutte = new List<string> { "" };
+            tutte.AddRange((a.Librerie ?? new List<string>()).Select(l => Scelte.Libreria + l));
+            tutte.AddRange((a.Album ?? new List<string>()).Select(l => Scelte.Album + l));
+            tutte.AddRange(a.Scelte.Fonti.Except(tutte).ToList()); // scelte in passato e non più presenti, per poterle togliere
+            if (fontiMostrate != null && fontiMostrate.SequenceEqual(tutte)) return;
+            fontiMostrate = tutte;
+            var lista = F<StackPanel>("OptSources");
+            lista.Children.Clear();
+            foreach (var f in tutte)
+            {
+                string fonte = f;
+                var c = new CheckBox { Content = new TextBlock { Text = NomeFonte(a, f), TextTrimming = TextTrimming.CharacterEllipsis }, IsChecked = fonti.Contains(f), Margin = new Thickness(0, 4, 0, 4) };
+                System.Windows.Automation.AutomationProperties.SetName(c, NomeFonte(a, f));
+                c.Checked += delegate { fonti.Add(fonte); };
+                c.Unchecked += delegate { fonti.Remove(fonte); };
+                lista.Children.Add(c);
+            }
+        }
+
+        /// <summary>False se la data non si capisce; un campo vuoto vale nessun limite.</summary>
+        static bool Data(string testo, out string iso)
+        {
+            iso = null;
+            if (testo.Trim().Length == 0) return true;
+            DateTime d;
+            if (!DateTime.TryParse(testo, Testi.Cultura, System.Globalization.DateTimeStyles.None, out d)) return false;
+            iso = d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        void Applica()
+        {
+            var n = inOpzioni.Scelte.Copia();
+            n.Completa = F<CheckBox>("OptComplete").IsChecked == true;
+            n.Automatico = F<CheckBox>("OptAuto").IsChecked == true;
+            if (!inOpzioni.Google)
+            {
+                n.Tipo = (Tipo)F<ComboBox>("OptType").SelectedIndex;
+                n.Fonti = fontiMostrate.Where(fonti.Contains).ToList();
+                string errore = !Data(F<TextBox>("OptFrom").Text, out n.Dal) | !Data(F<TextBox>("OptTo").Text, out n.Al) ? T("Scrivi le date così: ") + DateTime.Today.ToString("d", Testi.Cultura)
+                    : n.Dal != null && n.Al != null && string.CompareOrdinal(n.Dal, n.Al) > 0 ? T("La prima data viene dopo la seconda.")
+                    : n.Fonti.Count == 0 ? T("Scegli da dove scaricare.") : null;
+                Avviso("OptError", errore);
+                if (errore != null) return;
+            }
+            ChiudiOpzioni(n);
+        }
+
+        async void ChiudiOpzioni(Scelte nuove)
+        {
+            var a = inOpzioni;
+            inOpzioni = null;
+            Mostra("OptionsOverlay", false);
+            B("OptionsButton").Focus();
+            await a.Scegli(nuove);
+            Generale();
+        }
+
+        // ------------------------------------------------------------ impostazioni del programma
+
+        void PreparaImpostazioni()
+        {
+            var temi = new List<string> { "", "chiaro", "scuro" };
+            var lingue = new List<string> { "", "it", "en" };
+            var tema = F<ComboBox>("SetTheme");
+            var lingua = F<ComboBox>("SetLanguage");
+            var avvio = F<CheckBox>("SetStartup");
+            tema.ItemsSource = new[] { T("Come Windows"), T("Chiaro"), T("Scuro") };
+            lingua.ItemsSource = new[] { T("Come Windows"), "Italiano", "English" };
+            tema.SelectedIndex = Math.Max(0, temi.IndexOf(impostazioni.Tema));
+            lingua.SelectedIndex = Math.Max(0, lingue.IndexOf(impostazioni.Lingua));
+            tema.SelectionChanged += delegate
+            {
+                impostazioni.Tema = temi[tema.SelectedIndex];
+                Memoria.Scrivi(impostazioni);
+                Tema.Applica(w, impostazioni.Tema);
+            };
+            lingua.SelectionChanged += delegate
+            {
+                impostazioni.Lingua = lingue[lingua.SelectedIndex];
+                Memoria.Scrivi(impostazioni);
+                Mostra("SetLanguageNote", true);
+            };
+            Avvio.Aggiorna();
+            avvio.IsChecked = Avvio.Attivo;
+            RoutedEventHandler conWindows = delegate { Avvio.Attivo = avvio.IsChecked == true; };
+            avvio.Checked += conWindows;
+            avvio.Unchecked += conWindows;
+            Testo("SetVersion", T("Versione ") + Aggiornamenti.Attuale.ToString(3));
+            B("SettingsButton").Click += delegate
+            {
+                B("SetLog").IsEnabled = File.Exists(Registro.Percorso);
+                Mostra("SettingsOverlay", true);
+                avvio.Focus();
+            };
+            B("SetLog").Click += delegate { try { Process.Start(Registro.Percorso); } catch (Win32Exception) { } };
+            B("SetClose").Click += delegate { Mostra("SettingsOverlay", false); B("SettingsButton").Focus(); };
+            B("UpdateLink").Click += delegate { Apri(Aggiornamenti.Pagina); };
         }
 
         // ------------------------------------------------------------ azioni
@@ -433,12 +673,12 @@ namespace MediaOnlineExtractor
         void Apri(string indirizzo)
         {
             try { Process.Start(indirizzo); }
-            catch (Win32Exception) { MessageBox.Show(w, "Non riesco ad aprire il browser. Vai su takeout.google.com.", w.Title); }
+            catch (Win32Exception) { MessageBox.Show(w, T("Non riesco ad aprire il browser. Vai su ") + indirizzo, w.Title); }
         }
 
         void ScegliZip()
         {
-            var d = new Microsoft.Win32.OpenFileDialog { Title = "Tutti i file dell'esportazione di Google", Filter = "Esportazione di Google Takeout|*.zip", Multiselect = true };
+            var d = new Microsoft.Win32.OpenFileDialog { Title = T("Tutti i file dell'esportazione di Google"), Filter = T("Esportazione di Google Takeout") + "|*.zip", Multiselect = true };
             try { d.InitialDirectory = Takeout.CartellaDownload(); } catch (Exception) { } // si apre dove decide Windows
             if (d.ShowDialog(w) == true) scelto.ScegliZip(d.FileNames);
         }
@@ -467,11 +707,11 @@ namespace MediaOnlineExtractor
                 {
                     var d = new DriveInfo(p.Substring(0, 1));
                     info = d.IsReady
-                        ? "Spazio libero su " + d.Name + " " + (d.AvailableFreeSpace / 1e9).ToString("N1", CultureInfo.GetCultureInfo("it-IT")) + " GB."
-                        : "Il disco " + d.Name + " non è disponibile.";
+                        ? T("Spazio libero su ") + d.Name + " " + (d.AvailableFreeSpace / 1e9).ToString("N1", Testi.Cultura) + " GB."
+                        : T("Il disco ") + d.Name + T(" non è disponibile.");
                 }
                 if (Directory.Exists(p) && Directory.EnumerateFileSystemEntries(p).Any())
-                    info += " La cartella contiene già dei file: quelli già scaricati vengono saltati.";
+                    info += T(" La cartella contiene già dei file: quelli già scaricati vengono saltati.");
             }
             catch (Exception) { /* percorso ancora incompleto: lo verifica il pulsante Scarica */ }
             Testo("DestinationInfo", info);
@@ -482,7 +722,7 @@ namespace MediaOnlineExtractor
             string inizio = destinazione.Text.Trim();
             try { while (!string.IsNullOrEmpty(inizio) && !Directory.Exists(inizio)) inizio = Path.GetDirectoryName(inizio); }
             catch (ArgumentException) { inizio = null; }
-            string scelta = SceltaCartella.Mostra(new WindowInteropHelper(w).Handle, "Dove salvare le foto", inizio);
+            string scelta = SceltaCartella.Mostra(new WindowInteropHelper(w).Handle, T("Dove salvare le foto"), inizio);
             if (scelta != null) destinazione.Text = scelta;
         }
 
@@ -504,10 +744,12 @@ namespace MediaOnlineExtractor
 
         void ChiediChiusura()
         {
+            if (inOpzioni != null) ChiudiOpzioni(null);
+            Mostra("SettingsOverlay", false);
             int n = InCorso();
-            Testo("CloseText", (n == 0 ? "" : n == 1 ? "Un download è ancora in corso. " : n + " download sono ancora in corso. ") +
-                "In background il programma continua a lavorare e resta tra le icone vicino all'orologio." +
-                (n == 0 ? "" : " Se lo chiudi del tutto, potrai riprendere scegliendo le stesse cartelle."));
+            Testo("CloseText", (n == 0 ? "" : n == 1 ? T("Un download è ancora in corso. ") : n + T(" download sono ancora in corso. ")) +
+                T("In background il programma continua a lavorare e resta tra le icone vicino all'orologio.") +
+                (n == 0 ? "" : T(" Se lo chiudi del tutto, gli account ricordati riprendono da soli alla prossima apertura; per gli altri scegli le stesse cartelle.")));
             Mostra("CloseOverlay", true);
             B("CloseHide").Focus();
         }
@@ -516,7 +758,7 @@ namespace MediaOnlineExtractor
         {
             Mostra("CloseOverlay", false);
             w.Hide();
-            icona.ShowBalloonTip(5000, w.Title, "Continuo a lavorare qui. Fai doppio clic sull'icona per riaprirmi.", System.Windows.Forms.ToolTipIcon.Info);
+            icona.ShowBalloonTip(5000, w.Title, T("Continuo a lavorare qui. Fai doppio clic sull'icona per riaprirmi."), System.Windows.Forms.ToolTipIcon.Info);
         }
 
         public void Riapri()
