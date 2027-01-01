@@ -8,16 +8,21 @@ Programma portable per Windows che scarica foto e video da iCloud e da Google Fo
 
 ## Cosa fa
 
-- Riconosce il servizio dall'email: Gmail è Google, il resto iCloud. La scelta si può correggere, perché un account Apple può usare un indirizzo Gmail.
+- Riconosce il servizio dall'email: Gmail è Google, per i domini aziendali guarda chi gestisce la posta, il resto è iCloud. La scelta si può correggere, perché un account Apple può usare un indirizzo Gmail.
 - iCloud: accesso con email, password e codice a due fattori, anche via SMS.
 - Google Foto: importa gli zip di Takeout con date e nomi originali, senza doppioni degli album.
 - Totale degli elementi, diviso in foto e video, prima di scaricare.
 - Più account in parallelo, fino a 20, ognuno con la sua cartella.
 - Foto e video ordinati in `Anno\Mese`.
 - Avanzamento da 0 a 100%, con stop e ripresa: i file già scaricati vengono saltati.
-- Controllo delle foto nuove di iCloud ogni ora, se richiesto.
+- iCloud: solo foto o solo video, un periodo, singoli album, librerie condivise.
+- Controllo delle foto nuove di iCloud da ogni 30 minuti a ogni giorno; per Google, importazione automatica delle nuove esportazioni.
+- Data di scatto scritta nelle foto JPEG che non l'hanno; per Google anche posizione e descrizione. L'immagine non viene ricompressa.
+- Avviso prima di partire se lo spazio sul disco sembra poco.
 - Account ricordati alla riapertura, con una casella per ognuno.
-- Lavoro in background, con l'icona vicino all'orologio.
+- Lavoro in background, con l'icona vicino all'orologio e un avviso quando un download finisce o serve il tuo intervento.
+- Avvio con Windows, se richiesto, con ripresa dei download interrotti.
+- Italiano e inglese, tema chiaro e scuro, avviso quando esce una versione nuova.
 
 Non cancella e non modifica nulla su iCloud o su Google Foto.
 
@@ -29,7 +34,9 @@ L'exe non ha una firma digitale. Se Windows mostra un avviso, scegli "Ulteriori 
 
 ### iCloud
 
-Sull'iPhone, in Impostazioni > nome > iCloud, deve essere attivo "Accedi ai dati di iCloud sul web" e spenta la "Protezione avanzata dei dati".
+Sull'iPhone, in Impostazioni > nome > iCloud, deve essere attivo "Accedi ai dati di iCloud sul web". Con la "Protezione avanzata dei dati" Apple chiede anche un consenso: il programma lo dice e tu lo approvi su iPhone, iPad o Mac. Scade dopo un po', quindi può servire di nuovo.
+
+"Opzioni", nel riepilogo, sceglie tipo, periodo, album e librerie condivise. Una foto presente sia nella libreria sia in un album viene scaricata una volta sola.
 
 ### Google Foto
 
@@ -39,15 +46,15 @@ Dal 2025 Google non permette più ai programmi di leggere tutta la libreria: l'u
 2. Scegli il formato `.zip` e la dimensione 50 GB. Google avvisa via email quando l'esportazione è pronta, dopo minuti o giorni.
 3. Scarica tutti i file nella cartella Download. Il programma li trova da solo; con più account Google vanno scelti a mano.
 
-Nella cartella di destinazione arrivano solo foto e video. Le foto senza data di Google finiscono in `Anno\Senza mese` o `Senza data`.
+Nella cartella di destinazione arrivano solo foto e video, ognuno controllato con l'impronta scritta nello zip. Se Google non dà la data, vale quella dentro la foto o il video. Quelli senza nessuna data finiscono in `Anno\Senza mese` o `Senza data`.
 
 A importazione riuscita gli zip vanno nel Cestino. Restano dove sono se qualcosa non è stato importato, se manca una parte dell'esportazione o se contengono dati di altri servizi o file non riconosciuti.
 
-Per le foto nuove serve un'altra esportazione: quelle già importate vengono saltate.
+Per le foto nuove serve un'altra esportazione: quelle già importate vengono saltate. Takeout può crearne una ogni due mesi per un anno: con "Importa da solo le nuove esportazioni", in "Opzioni", basta scaricarle. L'importazione parte quando i file sono fermi da 10 minuti.
 
 ### Chiusura e background
 
-La "X" chiede se tenere il programma in background o chiuderlo del tutto. In background i download continuano; un doppio clic sull'icona, o un nuovo avvio dell'exe, riapre la finestra. Dopo un riavvio del PC il programma va riaperto a mano.
+La "X" chiede se tenere il programma in background o chiuderlo del tutto. In background i download continuano; un doppio clic sull'icona, o un nuovo avvio dell'exe, riapre la finestra. Con "Avvia con Windows", in "Impostazioni", il programma riparte da solo in background e continua i download interrotti degli account ricordati.
 
 Usalo solo con il tuo account o con il consenso di chi ne è titolare.
 
@@ -56,8 +63,11 @@ Usalo solo con il tuo account o con il consenso di chi ne è titolare.
 - L'accesso a Google avviene solo nel browser: il programma non chiede e non vede la password.
 - La password iCloud va solo ad Apple, tramite icloudpd. Non viene salvata e non compare sulla riga di comando.
 - Ogni motore è raggiungibile solo dal computer stesso (`127.0.0.N:8080`). Quell'indirizzo non è protetto da password: non usare il programma su un PC dove lavorano contemporaneamente persone di cui non ti fidi.
-- La sessione Apple sta in `%LOCALAPPDATA%\Media Online Extractor` e viene cancellata quando esci dall'account o chiudi il programma.
-- Con "Ricorda questo account" la sessione resta, insieme a email e cartella scelta, in `account.json`. Chi può leggere i file del tuo utente Windows può usarla: non attivarlo su un PC condiviso. Quando Apple la fa scadere, il programma richiede la password.
+- I dati del programma stanno in `%LOCALAPPDATA%\Media Online Extractor`. La sessione Apple viene cancellata quando esci dall'account o chiudi il programma.
+- Con "Ricorda questo account" la sessione resta, cifrata per il tuo utente Windows, in `accountN.dat`; email, cartella e opzioni stanno in `account.json`. Mentre il programma è aperto la sessione è in chiaro, perché icloudpd la deve leggere. I programmi avviati dal tuo utente possono comunque decifrarla: non attivarlo su un PC condiviso. Quando Apple la fa scadere, il programma richiede la password.
+- `registro.txt` contiene i messaggi dei download, con i nomi dei file; `importati.txt` l'elenco delle foto di Google già importate. Si possono cancellare.
+- Per riconoscere un indirizzo aziendale il programma chiede al DNS chi gestisce la posta del dominio: parte solo il dominio, mai l'indirizzo.
+- All'avvio, e poi una volta al giorno, chiede a GitHub qual è l'ultima versione. Non invia altro e non scarica nulla da solo.
 
 ## Creare l'exe
 
@@ -81,9 +91,11 @@ powershell -ExecutionPolicy Bypass -File test\prova-flusso.ps1 C:\prove
 powershell -ExecutionPolicy Bypass -File test\prova-multi.ps1 C:\prove
 powershell -ExecutionPolicy Bypass -File test\prova-ricorda.ps1 C:\prove
 powershell -ExecutionPolicy Bypass -File test\prova-takeout.ps1 C:\prove
+powershell -ExecutionPolicy Bypass -File test\prova-opzioni.ps1 C:\prove
+powershell -ExecutionPolicy Bypass -File test\prova-testi.ps1
 ```
 
-`prova-flusso.ps1` accetta anche uno scenario: `adp`, `falliti`, `pieno`, `caduta`, `ogniora`.
+`prova-flusso.ps1` accetta anche uno scenario: `adp`, `adpscade`, `falliti`, `pieno`, `caduta`, `ogniora`.
 
 ## Struttura
 
@@ -93,7 +105,10 @@ powershell -ExecutionPolicy Bypass -File test\prova-takeout.ps1 C:\prove
 | `src/Account.cs` | Accesso, conteggi e download di un account |
 | `src/Motore.cs` | Avvio e controllo di icloudpd |
 | `src/Takeout.cs` | Importazione delle esportazioni di Google |
-| `src/Memoria.cs` | Account ricordati |
+| `src/Metadati.cs` | Data, posizione e descrizione dentro foto e video |
+| `src/Memoria.cs` | Account ricordati, impostazioni, sessioni cifrate |
+| `src/Sistema.cs` | Dominio di posta, avvio con Windows, registro, versioni nuove |
+| `src/Testi.cs`, `src/Tema.cs` | Testi in inglese, colori chiari e scuri |
 | `src/Scena.cs` | Animazione della nuvola |
 | `src/SceltaCartella.cs` | Finestra per scegliere la cartella |
 

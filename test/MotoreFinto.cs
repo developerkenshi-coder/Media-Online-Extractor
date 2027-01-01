@@ -23,7 +23,8 @@ static class MotoreFinto
         Console.OutputEncoding = new UTF8Encoding(false);
         // gli argomenti ricevuti, per i controlli del test
         string traccia = Environment.GetEnvironmentVariable("FINTO_TRACCIA");
-        if (traccia != null) File.AppendAllText(traccia, string.Join("|", a) + "\r\n");
+        while (traccia != null) // più motori insieme scrivono nello stesso file
+            try { File.AppendAllText(traccia, string.Join("|", a) + "\r\n"); break; } catch (IOException) { Thread.Sleep(20); }
         string scenario = Environment.GetEnvironmentVariable("FINTO_SCENARIO") ?? "";
         string sessione = Path.Combine(Arg(a, "--cookie-directory"), "sessione.txt");
 
