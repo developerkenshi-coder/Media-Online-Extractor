@@ -285,6 +285,8 @@ namespace MediaOnlineExtractor
             { "il file nello zip è più grande di quanto dichiara", "the file in the zip is larger than it declares" },
             { "Senza mese", "No month" },
             { "Senza data", "No date" },
+            { "Ricevute", "Received" },
+            { "Mandate", "Sent" },
             { "I file zip sono nel Cestino: svuotalo per liberare spazio.", "The zip files are in the Recycle Bin: empty it to free space." },
             { "File zip nel Cestino: ", "Zip files in the Recycle Bin: " },
             { "File zip conservati: ", "Zip files kept: " },

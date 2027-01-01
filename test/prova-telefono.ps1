@@ -73,11 +73,16 @@ try {
     Add-File "$g\Android\media\com.whatsapp\WhatsApp\Media\WhatsApp Video\VID-1.mp4" 'whatsapp video'
     Add-File "$g\Android\media\com.whatsapp\WhatsApp\Media\.Statuses\stato.jpg" 'no'
     Add-File "$g\Android\media\com.whatsapp\WhatsApp\Media\WhatsApp Stickers\s.webp" 'no'
+    Add-File "$g\Android\media\com.whatsapp\WhatsApp\Media\WhatsApp Voice Notes\202410\v.opus" 'no'
+    Add-File "$g\Android\media\com.whatsapp.w4b\WhatsApp Business\Media\WhatsApp Business Images\IMG-2.jpg" 'whatsapp lavoro'
+    Add-File "$g\Android\media\org.telegram.messenger\Telegram\Telegram Images\tg.jpg" 'telegram'
+    Add-File "$g\Pictures\Instagram\ig.jpg" 'instagram'
     Add-File 'Galaxy di Zoë\Scheda SD\DCIM\Camera\scheda.jpg' 'scheda' '2023-12-31 23:30'
     $prima = Get-Impronta "$telefoni\Galaxy di Zoë"
     # lo sblocco può capitare mentre i file finti si stanno creando: si rilegge da capo
     Wait-Conteggio; Invoke-El SummaryLogout; Wait-Per { Get-El PhoneButton }; Invoke-El PhoneButton; Wait-Conteggio
-    Assert-Uguale 'Android, conteggi' (Get-Conteggi) '8 / 6 / 2'
+    Assert-Uguale 'Android, conteggi' (Get-Conteggi) '11 / 9 / 2'
+    Assert-Uguale 'cartelle inutili saltate' "$([bool](Select-String "$telefoni\Galaxy di Zoë.letture" -Pattern 'Voice Notes|Stickers' -Quiet)), $([bool](Select-String "$telefoni\Galaxy di Zoë.letture" -Pattern 'Business Images' -Quiet))" 'False, True'
     Assert-Uguale 'cartella proposta' (Get-Valore Destination) "$([Environment]::GetFolderPath('MyPictures'))\Foto dal telefono\Galaxy di Zoë"
     Assert-Uguale 'opzioni nascoste' "$([bool](Get-El OptionsButton)), $([bool](Get-El Watch))" 'False, False'
     "nota -> $(Get-Testo SummaryNote)"
@@ -86,16 +91,18 @@ try {
     Start-Sleep -Milliseconds 300; Save-Foto 't2-riepilogo'
     Import-Telefono
     Start-Sleep 1; Save-Foto 't3-fine'
-    $attesi = '2021\02\exif.jpg', '2023\12\scheda.jpg', '2024\03\20240310_120000.jpg', '2024\03\IMG-1 (2).jpg', '2024\03\IMG-1.jpg', '2024\03\schermata.png', '2024\03\VID-1.mp4', '2024\04\video.mp4'
+    $attesi = '2021\02\exif.jpg', '2023\12\scheda.jpg', '2024\03\20240310_120000.jpg', '2024\03\schermata.png', '2024\04\video.mp4',
+        'WhatsApp\Mandate\2024\03\IMG-1.jpg', 'WhatsApp\Ricevute\2024\03\IMG-1.jpg', 'WhatsApp\Ricevute\2024\03\VID-1.mp4', 'WhatsApp Business\Ricevute\2024\03\IMG-2.jpg',
+        'Telegram\2024\03\tg.jpg', 'Instagram\2024\03\ig.jpg'
     Assert-Uguale 'Android, file' (Get-File) (($attesi | Sort-Object) -join '|')
-    Assert-Uguale 'salvati' (Get-Testo ProgressSaved) 'File salvati ora: 8'
+    Assert-Uguale 'salvati' (Get-Testo ProgressSaved) 'File salvati ora: 11'
     Assert-Uguale 'data del file' (Get-Item "$dest\2023\12\scheda.jpg").LastWriteTime.ToString('yyyy-MM-dd HH:mm') '2023-12-31 23:30'
     Assert-Uguale 'telefono intatto' ((Get-Impronta "$telefoni\Galaxy di Zoë") -ceq $prima) 'True'
 
     # --- di nuovo: solo la foto nuova
     Add-File "$g\DCIM\Camera\nuova.jpg" 'nuova' '2024-05-10 12:00'
     Invoke-El SideAction; Wait-Conteggio
-    Assert-Uguale 'seconda importazione, conteggi' (Get-Conteggi) '9 / 7 / 2'
+    Assert-Uguale 'seconda importazione, conteggi' (Get-Conteggi) '12 / 10 / 2'
     Import-Telefono
     Assert-Uguale 'salvata solo la nuova' (Get-Testo ProgressSaved) 'File salvati ora: 1'
 
@@ -161,7 +168,7 @@ try {
     # --- riapertura: resta solo il telefono ricordato, con la sua cartella
     Start-Prova $exe
     Wait-Conteggio
-    Assert-Uguale 'dopo la riapertura' "$(Get-Elenco), $(Get-Valore Destination)" "Galaxy di Zoë: Pronto: 9 elementi, $dest"
+    Assert-Uguale 'dopo la riapertura' "$(Get-Elenco), $(Get-Valore Destination)" "Galaxy di Zoë: Pronto: 12 elementi, $dest"
     Import-Telefono
     Assert-Uguale 'niente di nuovo' (Get-Testo ProgressSaved) 'File salvati ora: 0'
 }

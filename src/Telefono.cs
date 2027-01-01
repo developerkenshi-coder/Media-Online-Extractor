@@ -30,6 +30,12 @@ namespace MediaOnlineExtractor
         static readonly Regex RxPassaggio = new Regex("^(Android(/media(/.*)?)?|(WhatsApp|WhatsApp Business|Telegram)(/.*)?)$", RegexOptions.IgnoreCase);
         static readonly Regex RxMessaggi = new Regex("(^|/)[^/]+ (Images|Video)(/|$)", RegexOptions.IgnoreCase);
 
+        // lì accanto ci sono migliaia di vocali e adesivi: solo scorrerli può durare più delle foto
+        static readonly Regex RxInutili = new Regex("^(Databases|Backups|(WhatsApp|WhatsApp Business|Telegram) (?!(Business|(Business )?(Images|Video))$).+)$", RegexOptions.IgnoreCase);
+
+        // le foto di queste app vanno in una cartella con il loro nome
+        static readonly Regex RxApp = new Regex("(?:^|/)(WhatsApp Business|WhatsApp|Telegram|Signal|Messenger|Instagram|Facebook|Snapchat|Viber)(?: Images| Video)?/|^Android/media/.*?/([^/]+) (?:Images|Video)/", RegexOptions.IgnoreCase);
+
         sealed class Media
         {
             public Voce Voce;
@@ -123,11 +129,12 @@ namespace MediaOnlineExtractor
                     string tipo = Path.GetExtension(Pulisci(v.Nome));
                     if (v.Cartella)
                     {
-                        if (apple || RxFoto.IsMatch(percorso) || RxPassaggio.IsMatch(percorso)) cartelle.Push(new KeyValuePair<string, string>(v.Id, percorso));
+                        if (apple || RxFoto.IsMatch(percorso) || RxPassaggio.IsMatch(percorso) && !RxInutili.IsMatch(v.Nome)) cartelle.Push(new KeyValuePair<string, string>(v.Id, percorso));
                     }
                     else if (qui && (TipiFoto.Contains(tipo) || TipiVideo.Contains(tipo))) media.Add(new Media { Voce = v, Percorso = percorso, Tipo = tipo });
                 }
             }
+            Dettagli = telefono.Lettura;
             Totale = media.Count;
             Video = media.Count(m => TipiVideo.Contains(m.Tipo));
             Byte = media.Sum(m => m.Voce.Peso);
@@ -162,9 +169,20 @@ namespace MediaOnlineExtractor
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { if (!Vivo()) throw Scollegato(); throw; }
                 DateTime? data = Metadati.Data(parziale, m.Tipo) ?? (m.Voce.Data == null ? (DateTime?)null : m.Voce.Data.Value.ToUniversalTime());
-                Deposita(parziale, nome, data, data == null ? Path.Combine(destinazione, T("Senza data")) : CartellaMese(destinazione, data.Value), chiave);
+                string dove = Path.Combine(destinazione, CartellaApp(m.Percorso));
+                Deposita(parziale, nome, data, data == null ? Path.Combine(dove, T("Senza data")) : CartellaMese(dove, data.Value), chiave);
             }
             finally { File.Delete(parziale); }
+        }
+
+        /// <summary>WhatsApp tiene a parte le foto inviate, in "Sent"; le altre app non dicono quali lo sono.</summary>
+        static string CartellaApp(string percorso)
+        {
+            var a = RxApp.Match(percorso);
+            if (!a.Success) return "";
+            string app = Pulisci(a.Groups[a.Groups[1].Success ? 1 : 2].Value);
+            if (Regex.IsMatch(percorso, "/Sent/", RegexOptions.IgnoreCase)) return Path.Combine(app, T("Mandate"));
+            return app.StartsWith("WhatsApp", StringComparison.OrdinalIgnoreCase) ? Path.Combine(app, T("Ricevute")) : app;
         }
 
         void Ricevi(Voce v, string file)
@@ -205,6 +223,8 @@ namespace MediaOnlineExtractor
     {
         List<Voce> Figli(string id);
         void Leggi(string id, Action<byte[], int> pezzo);
+        /// <summary>Com'è andata la lettura degli elenchi, per il registro.</summary>
+        string Lettura { get; }
     }
 
     /// <summary>
@@ -218,7 +238,7 @@ namespace MediaOnlineExtractor
         static readonly Guid Oggetto = new Guid("ef6b490d-5cd8-437a-affc-da8b60ee4a3c"), Programma = new Guid("204d9f0c-2292-4080-9f42-40664e70f859");
         static readonly Guid TipoCartella = new Guid("27e2e392-a111-48e0-ab0c-e17705a05f85"), TipoMemoria = new Guid("99ed0160-17ff-4c44-9d98-1d7a6f941921");
         static readonly Chiave[] Date = { new Chiave(Oggetto, 18), new Chiave(Oggetto, 19), new Chiave(Oggetto, 20) }; // creazione, modifica, scatto
-        static Chiave Nome = new Chiave(Oggetto, 4), Tipo = new Chiave(Oggetto, 7), Peso = new Chiave(Oggetto, 11), NomeFile = new Chiave(Oggetto, 12);
+        static Chiave Identita = new Chiave(Oggetto, 2), Nome = new Chiave(Oggetto, 4), Tipo = new Chiave(Oggetto, 7), Peso = new Chiave(Oggetto, 11), NomeFile = new Chiave(Oggetto, 12);
         static Chiave Contenuto = new Chiave(new Guid("e81e79be-34f0-41bf-b53f-f1a06ae87842"), 0);
 
         readonly IPortableDevice dispositivo;
@@ -226,6 +246,10 @@ namespace MediaOnlineExtractor
         readonly IPortableDeviceProperties proprieta;
         readonly IPortableDeviceResources risorse;
         readonly IPortableDeviceKeyCollection chiavi;
+        IPortableDevicePropertiesBulk blocchi; // null se il telefono non lo prevede
+        int aBlocchi, aUno;
+
+        public string Lettura { get { return ", a blocchi " + aBlocchi + ", uno alla volta " + aUno; } }
 
         public static List<Dispositivo> Elenco()
         {
@@ -281,6 +305,7 @@ namespace MediaOnlineExtractor
             contenuto.Transfer(out risorse);
             chiavi = (IPortableDeviceKeyCollection)new PortableDeviceKeyCollection();
             foreach (var c in Date.Concat(new[] { Nome, Tipo, Peso, NomeFile })) { var k = c; chiavi.Add(ref k); }
+            blocchi = proprieta as IPortableDevicePropertiesBulk;
         }
 
         public void Dispose()
@@ -290,7 +315,7 @@ namespace MediaOnlineExtractor
 
         public List<Voce> Figli(string id)
         {
-            var figli = new List<Voce>();
+            var tutti = new List<string>();
             IEnumPortableDeviceObjectIDs e;
             contenuto.EnumObjects(0, id, null, out e);
             try
@@ -301,35 +326,113 @@ namespace MediaOnlineExtractor
                     uint n;
                     int esito = e.Next((uint)puntatori.Length, puntatori, out n);
                     Marshal.ThrowExceptionForHR(esito);
-                    figli.AddRange(puntatori.Take((int)n).Select(Testo).ToList().Select(Descrivi));
-                    if (n == 0 || esito != 0) return figli; // S_FALSE: erano gli ultimi
+                    tutti.AddRange(puntatori.Take((int)n).Select(Testo));
+                    if (n == 0 || esito != 0) break; // S_FALSE: erano gli ultimi
                 }
             }
             finally { Marshal.ReleaseComObject(e); }
+            var figli = new List<Voce>();
+            for (int i = 0; i < tutti.Count; i += Blocco)
+            {
+                var gruppo = tutti.GetRange(i, Math.Min(Blocco, tutti.Count - i));
+                var pronti = Insieme(gruppo);
+                aBlocchi += pronti.Count;
+                aUno += gruppo.Count - pronti.Count;
+                foreach (var x in gruppo) { Voce v; figli.Add(pronti.TryGetValue(x, out v) ? v : Descrivi(x)); }
+            }
+            return figli;
         }
 
-        // shortcut: una richiesta per file, circa un minuto con decine di migliaia di foto; se non basta, IPortableDevicePropertiesBulk
+        const int Blocco = 250;
+
+        /// <summary>Descrive più file con una richiesta sola. Quelli che il telefono non dà così mancano, e si chiedono uno alla volta.</summary>
+        Dictionary<string, Voce> Insieme(List<string> id)
+        {
+            var r = new Raccolta();
+            if (blocchi == null || id.Count < 2) return r.Chiudi();
+            var elenco = (IPortableDevicePropVariantCollection)new PortableDevicePropVariantCollection();
+            try
+            {
+                foreach (var x in id)
+                {
+                    var p = new Variante { Tipo = 31, Puntatore = Marshal.StringToCoTaskMemUni(x) }; // VT_LPWSTR
+                    try { elenco.Add(ref p); } finally { PropVariantClear(ref p); }
+                }
+                Guid richiesta;
+                blocchi.QueueGetValuesByObjectList(elenco, chiavi, r, out richiesta);
+                blocchi.Start(ref richiesta);
+                while (!r.Finita)
+                    if (!r.Novita.WaitOne(30000)) { blocchi.Cancel(ref richiesta); blocchi = null; break; }
+            }
+            catch (Exception) { blocchi = null; }
+            finally { Marshal.ReleaseComObject(elenco); }
+            var pronti = r.Chiudi();
+            if (pronti.Count == 0) blocchi = null; // inutile insistere a ogni cartella
+            return pronti;
+        }
+
+        /// <summary>Riceve le risposte da un altro thread, anche dopo che si è smesso di aspettarle.</summary>
+        sealed class Raccolta : IPortableDevicePropertiesBulkCallback
+        {
+            public readonly AutoResetEvent Novita = new AutoResetEvent(false);
+            public volatile bool Finita;
+            Dictionary<string, Voce> voci = new Dictionary<string, Voce>();
+
+            public Dictionary<string, Voce> Chiudi() { lock (Novita) { var v = voci; voci = null; return v; } }
+
+            public void OnStart(ref Guid richiesta) { }
+
+            public void OnProgress(ref Guid richiesta, IPortableDeviceValuesCollection risposte)
+            {
+                lock (Novita)
+                {
+                    uint n;
+                    risposte.GetCount(out n);
+                    for (uint i = 0; i < n && voci != null; i++)
+                    {
+                        IPortableDeviceValues v;
+                        risposte.GetAt(i, out v);
+                        try
+                        {
+                            string id;
+                            if (v.GetStringValue(ref Identita, out id) != 0) continue;
+                            Guid tipo;
+                            var r = Da(id, v);
+                            // una risposta incompleta farebbe perdere una cartella intera: si richiede da sola
+                            if (r.Errore == null && v.GetGuidValue(ref Tipo, out tipo) == 0 && (r.Cartella || r.Peso > 0)) voci[id] = r;
+                        }
+                        finally { Marshal.ReleaseComObject(v); }
+                    }
+                }
+                Novita.Set();
+            }
+
+            public void OnEnd(ref Guid richiesta, int esito) { Finita = true; Novita.Set(); }
+        }
+
         Voce Descrivi(string id)
         {
-            var r = new Voce { Id = id };
             try
             {
                 IPortableDeviceValues v;
                 proprieta.GetValues(id, chiavi, out v);
-                try
-                {
-                    Guid tipo;
-                    ulong peso;
-                    v.GetGuidValue(ref Tipo, out tipo);
-                    r.Cartella = tipo == TipoCartella || tipo == TipoMemoria;
-                    if (v.GetStringValue(ref NomeFile, out r.Nome) != 0 || string.IsNullOrEmpty(r.Nome)) v.GetStringValue(ref Nome, out r.Nome);
-                    if (string.IsNullOrEmpty(r.Nome)) r.Errore = "nome";
-                    if (v.GetUnsignedLargeIntegerValue(ref Peso, out peso) == 0) r.Peso = (long)Math.Min(peso, long.MaxValue);
-                    r.Data = Date.Select(k => LeggiData(v, k)).Where(d => d != null).Min(); // copiando da un telefono all'altro alcune diventano quelle della copia
-                }
+                try { return Da(id, v); }
                 finally { Marshal.ReleaseComObject(v); }
             }
-            catch (Exception ex) { r.Errore = ex.Message; }
+            catch (Exception ex) { return new Voce { Id = id, Errore = ex.Message }; }
+        }
+
+        static Voce Da(string id, IPortableDeviceValues v)
+        {
+            var r = new Voce { Id = id };
+            Guid tipo;
+            ulong peso;
+            v.GetGuidValue(ref Tipo, out tipo);
+            r.Cartella = tipo == TipoCartella || tipo == TipoMemoria;
+            if (v.GetStringValue(ref NomeFile, out r.Nome) != 0 || string.IsNullOrEmpty(r.Nome)) v.GetStringValue(ref Nome, out r.Nome);
+            if (string.IsNullOrEmpty(r.Nome)) r.Errore = "nome";
+            if (v.GetUnsignedLargeIntegerValue(ref Peso, out peso) == 0) r.Peso = (long)Math.Min(peso, long.MaxValue);
+            r.Data = Date.Select(k => LeggiData(v, k)).Where(d => d != null).Min(); // copiando da un telefono all'altro alcune diventano quelle della copia
             return r;
         }
 
@@ -389,12 +492,14 @@ namespace MediaOnlineExtractor
         {
             [FieldOffset(0)] public ushort Tipo;
             [FieldOffset(8)] public double Data;
+            [FieldOffset(8)] public IntPtr Puntatore;
         }
 
         [ComImport, Guid("0af10cec-2ecd-4b92-9581-34f6ae0637f3")] class PortableDeviceManager { }
         [ComImport, Guid("f7c0039a-4762-488a-b4b3-760ef9a1ba9b")] class PortableDeviceFTM { }
         [ComImport, Guid("0c15d503-d017-47ce-9016-7b3f978721cc")] class PortableDeviceValues { }
         [ComImport, Guid("de2d022d-2480-43be-97f0-d1fa2cf98f4f")] class PortableDeviceKeyCollection { }
+        [ComImport, Guid("08a99e2f-6d6d-4b80-af5a-baf2bcbe4cb9")] class PortableDevicePropVariantCollection { }
 
         [ComImport, Guid("a1567595-4c2f-4574-a6fa-ecef917b9a40"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IPortableDeviceManager
@@ -436,6 +541,39 @@ namespace MediaOnlineExtractor
             void GetSupportedProperties();
             void GetPropertyAttributes();
             void GetValues([MarshalAs(UnmanagedType.LPWStr)] string id, IPortableDeviceKeyCollection chiavi, out IPortableDeviceValues valori);
+        }
+
+        [ComImport, Guid("482b05c0-4056-44ed-9e0f-5e23b009da93"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPortableDevicePropertiesBulk
+        {
+            void QueueGetValuesByObjectList(IPortableDevicePropVariantCollection id, IPortableDeviceKeyCollection chiavi, IPortableDevicePropertiesBulkCallback risposta, out Guid richiesta);
+            void QueueGetValuesByObjectFormat();
+            void QueueSetValuesByObjectList();
+            void Start(ref Guid richiesta);
+            void Cancel(ref Guid richiesta);
+        }
+
+        [ComImport, Guid("9deacb80-11e8-40e3-a9f3-f557986a7845"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPortableDevicePropertiesBulkCallback
+        {
+            void OnStart(ref Guid richiesta);
+            void OnProgress(ref Guid richiesta, IPortableDeviceValuesCollection risposte);
+            void OnEnd(ref Guid richiesta, int esito);
+        }
+
+        [ComImport, Guid("89b2e422-4f1b-4316-bcef-a44afea83eb3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPortableDevicePropVariantCollection
+        {
+            void GetCount();
+            void GetAt();
+            void Add(ref Variante v);
+        }
+
+        [ComImport, Guid("6e3f2d79-4e07-48c4-8208-d8c2e5af4a99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPortableDeviceValuesCollection
+        {
+            void GetCount(out uint quanti);
+            void GetAt(uint i, out IPortableDeviceValues v);
         }
 
         [ComImport, Guid("fd8878ac-d841-4d17-891c-e6829cdb6934"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -506,10 +644,12 @@ namespace MediaOnlineExtractor
         public Finto(string id) { radice = Path.Combine(Cartella, id.Split('|')[0]); Verifica(); }
         void Verifica() { if (!Collegato(radice)) throw new COMException("scollegato", unchecked((int)0x8007048F)); }
         public void Dispose() { }
+        public string Lettura { get { return ""; } }
 
         public List<Voce> Figli(string id)
         {
             Verifica();
+            File.AppendAllText(radice + ".letture", id + "\n"); // per controllare dove non deve entrare
             return new DirectoryInfo(id == Wpd.Radice ? radice : id).GetFileSystemInfos().Select(f => new Voce
             {
                 Id = f.FullName, Nome = f.Name, Cartella = f is DirectoryInfo, Peso = f is FileInfo ? ((FileInfo)f).Length : 0, Data = f.LastWriteTime,

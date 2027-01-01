@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -588,7 +589,8 @@ namespace MediaOnlineExtractor
             if (DaTelefono) NotaRiepilogo = T("Con molte foto può servire qualche minuto. Tieni il telefono sbloccato.");
             Avvisa();
             string errore = null;
-            try { await Task.Run(new Action(t.Conta)); }
+            var cronometro = Stopwatch.StartNew();
+            try { await Task.Run(new Action(t.Conta)); Annota("elenco: " + t.Totale + " in " + cronometro.ElapsedMilliseconds + " ms" + t.Dettagli); }
             catch (Exception ex) { foreach (var e in t.Errori) Annota(e); Annota(ex.ToString()); errore = ex.Message; }
             if (chiuso || letto != t) return;
             if (errore == null && t.Totale == 0) errore = vuoto;

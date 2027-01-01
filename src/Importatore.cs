@@ -31,6 +31,8 @@ namespace MediaOnlineExtractor
         public long Byte;
         /// <summary>Quello che l'utente deve sapere prima di importare.</summary>
         public string Avvertenza { get; protected set; }
+        /// <summary>Per il registro: com'è andata la lettura dell'elenco.</summary>
+        public string Dettagli { get; protected set; }
         /// <summary>Da aggiungere alla nota quando qualche file non è riuscito.</summary>
         public abstract string SeMancano { get; }
 

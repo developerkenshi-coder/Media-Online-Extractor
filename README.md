@@ -61,7 +61,7 @@ Per le foto nuove serve un'altra esportazione: quelle già importate vengono sal
 2. Android: apri la notifica della connessione USB e scegli "Trasferimento di file". iPhone: tocca "Autorizza".
 3. Il programma trova il telefono da solo e conta foto e video. Scegli la cartella e premi "Importa tutto".
 
-Su Android legge `DCIM`, `Pictures`, `Movies`, `Download` e le immagini e i video di WhatsApp e Telegram, sulla memoria interna e sulla scheda; su iPhone tutto quello che il telefono mostra a Windows. I file arrivano così come sono. Alla volta successiva copia solo quelli nuovi. Se il cavo si stacca, ricollegalo e premi "Riprendi".
+Su Android legge `DCIM`, `Pictures`, `Movies`, `Download` e le immagini e i video di WhatsApp e Telegram, sulla memoria interna e sulla scheda; su iPhone tutto quello che il telefono mostra a Windows. I file arrivano così come sono. Le foto delle app vanno in cartelle a parte, sempre divise per anno e mese: `WhatsApp\Ricevute`, `WhatsApp\Mandate`, `Telegram`, `Instagram` e così via. Solo WhatsApp tiene separate quelle inviate, e su iPhone Windows non vede da quale app arriva una foto. Alla volta successiva copia solo quelli nuovi. Se il cavo si stacca, ricollegalo e premi "Riprendi".
 
 Copia quello che è davvero sul telefono:
 
