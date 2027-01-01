@@ -1,0 +1,7 @@
+# creati da crea-exe.ps1
+uscita/
+motore/
+*.exe
+
+.DS_Store
+Thumbs.db

@@ -1,0 +1,132 @@
+// Finto icloudpd per provare l'interfaccia senza account Apple: stesse righe, domande e API locale di icloudpd 1.37.1.
+// Password "giusta" e codice 123456 vengono accettati. Non fa parte del programma distribuito.
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+static class MotoreFinto
+{
+    static volatile string stato = "syncing", errore, password;
+    static volatile int count, counter, attesa;
+    static volatile bool cancel;
+    static string struttura, utente;
+
+    static string Arg(string[] a, string n) { int i = Array.IndexOf(a, n); return i < 0 ? null : a[i + 1]; }
+    static void Log(string l, string t) { Console.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + l.PadRight(8) + " " + t); Console.Out.Flush(); }
+
+    static int Main(string[] a)
+    {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        // gli argomenti ricevuti, per i controlli del test
+        string traccia = Environment.GetEnvironmentVariable("FINTO_TRACCIA");
+        if (traccia != null) File.AppendAllText(traccia, string.Join("|", a) + "\r\n");
+        string scenario = Environment.GetEnvironmentVariable("FINTO_SCENARIO") ?? "";
+        string sessione = Path.Combine(Arg(a, "--cookie-directory"), "sessione.txt");
+
+        struttura = Arg(a, "--folder-structure") ?? "{:%Y/%m/%d}";
+        utente = Arg(a, "--username");
+        var l = new TcpListener(IPAddress.Parse(Arg(a, "--webui-host")), 8080);
+        l.Start();
+        new Thread(delegate() { while (true) { var c = l.AcceptTcpClient(); try { Servi(c); } catch (IOException) { } c.Close(); } }) { IsBackground = true }.Start();
+        Thread.Sleep(600);
+
+        if (!File.Exists(sessione))
+        {
+            while (true)
+            {
+                stato = "need_password";
+                while (password == null) Thread.Sleep(100);
+                stato = "checking_password";
+                Thread.Sleep(700);
+                if (password == "giusta") { stato = "syncing"; errore = null; break; }
+                password = null;
+                errore = "Invalid email/password combination. Apple says: \"Check the account information you entered and try again.\" (-20101)";
+                Log("ERROR", errore);
+            }
+            Log("INFO", "Two-factor authentication is required (2fa)");
+            Console.WriteLine("  a: (•••) •••-••12");
+            Console.WriteLine("  b: (•••) •••-••89");
+            Console.Write("Please enter two-factor authentication code or device index (a..b) to send SMS with a code: ");
+            Console.Out.Flush();
+            string r = Console.ReadLine();
+            if (r == "a" || r == "b")
+            {
+                Console.Write("Please enter two-factor authentication code that you received over SMS: ");
+                Console.Out.Flush();
+                r = Console.ReadLine();
+            }
+            Thread.Sleep(700);
+            if (r != "123456") { Log("ERROR", "Failed to verify two-factor authentication code"); return 1; }
+            File.WriteAllText(sessione, "ok");
+            Log("INFO", "Great, you're all set up. The script can now be run without user interaction until 2FA expires.");
+        }
+        if (scenario == "adp") { Log("ERROR", "Private db access disabled for this account. (ACCESS_DENIED)"); return 1; }
+        Thread.Sleep(1200);
+
+        if (Array.IndexOf(a, "--dry-run") >= 0)
+        {
+            Elenca(12480, null, "x");
+            Thread.Sleep(900);
+            Elenca(936, null, "x");
+            return 0;
+        }
+        string dir = Arg(a, "--directory");
+        while (true)
+        {
+            Elenca(240, scenario, dir);
+            if (scenario == "caduta") { Log("ERROR", "HTTPSConnectionPool(host='p01'): Max retries exceeded"); return 1; }
+            if (Array.IndexOf(a, "--watch-with-interval") < 0) return 0;
+            for (attesa = 3600; attesa > 0; attesa--) { stato = "waiting"; Thread.Sleep(1000); }
+            attesa = 0; stato = "syncing";
+        }
+    }
+
+    static void Elenca(int n, string scenario, string dir)
+    {
+        Log("INFO", "Downloading " + n + " original photos and videos to " + dir + " ...");
+        count = n;
+        for (int i = 1; i <= n; i++)
+        {
+            Thread.Sleep(string.IsNullOrEmpty(scenario) ? 45 : 12);
+            if (scenario != null)
+            {
+                string d = Path.Combine(dir, struttura.Replace("{:", "").Replace("}", "").Replace("%Y", "2026").Replace("%m", "12").Replace("%d", "31").Replace("/", "\\"));
+                Directory.CreateDirectory(d);
+                string f = Path.Combine(d, "IMG_" + i.ToString("0000") + ".HEIC");
+                if (scenario == "falliti" && i % 80 == 0) Log("ERROR", "Connection lost while downloading " + f + ": reset");
+                else if (!File.Exists(f)) { File.WriteAllText(f, utente); Log("INFO", "Downloaded " + f); }
+                if (scenario == "caduta" && i == 100) { count = counter = 0; return; }
+                if (scenario == "pieno" && i == 60) Log("ERROR", "IOError while writing file to " + f + ": [Errno 28] No space left on device. Skipping this file...");
+            }
+            counter = i;
+            if (cancel) break;
+        }
+        Log("INFO", cancel ? "Iteration was cancelled" : "All photos and videos have been downloaded");
+        count = counter = 0; cancel = false;
+    }
+
+    static void Servi(TcpClient c)
+    {
+        var s = c.GetStream();
+        s.ReadTimeout = 3000;
+        var testa = new StringBuilder();
+        int b;
+        while (!testa.ToString().EndsWith("\r\n\r\n") && (b = s.ReadByte()) >= 0) testa.Append((char)b);
+        string p = testa.ToString().Split(' ')[1], r = "Ok";
+        var m = System.Text.RegularExpressions.Regex.Match(testa.ToString(), @"(?i)content-length: (\d+)");
+        var corpo = new StringBuilder();
+        for (int i = m.Success ? int.Parse(m.Groups[1].Value) : 0; i > 0; i--) corpo.Append((char)s.ReadByte());
+        if (p == "/password") password = Uri.UnescapeDataString(corpo.ToString().Substring("password=".Length));
+        else if (p == "/cancel") cancel = true;
+        else r = "{\"state\":\"" + stato + "\",\"status\":\"\",\"error\":" + (errore == null ? "null" : "\"" + errore.Replace("\"", "\\\"") + "\"") +
+            ",\"downloaded_total\":0,\"progress\":{\"photos_count\":" + count + ",\"photos_counter\":" + counter +
+            ",\"photos_percent\":0,\"last_message\":\"\",\"waiting_seconds\":" + attesa + "}}";
+        var o = Encoding.UTF8.GetBytes(r);
+        var h = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: " + o.Length + "\r\nConnection: close\r\n\r\n");
+        s.Write(h, 0, h.Length);
+        s.Write(o, 0, o.Length);
+    }
+}
