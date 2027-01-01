@@ -10,14 +10,6 @@ $env:FINTO_TRACCIA = Join-Path $Lavoro 'argomenti-multi.txt'
 if (Test-Path $env:FINTO_TRACCIA) { Remove-Item $env:FINTO_TRACCIA }
 $env:FINTO_SCENARIO = ''
 $env:FINTO_FOTO = Join-Path $Lavoro 'richiesta-foto.txt'
-function Get-Righe { $c = New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem); @($script:win.FindAll('Descendants', $c)) }
-function Select-Account($nome) { (Get-Righe | Where-Object { $_.Current.Name -eq $nome }).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
-function Get-Elenco { (Get-Righe | ForEach-Object { "$($_.Current.Name): $($_.Current.HelpText)" }) -join ' | ' }
-function Connect-Account($nome) {
-    Set-Testo Email $nome; Set-Testo Password 'giusta'; Invoke-El LoginButton
-    Wait-Per { (Get-Elenco) -like "*${nome}: Serve il codice*" }; Set-Testo Code '123456'; Invoke-El CodeButton
-    Wait-Per { (Get-Testo CountVideos) -eq '936' }
-}
 Start-Prova (Join-Path $PSScriptRoot '..\uscita\prova.exe')
 try {
     Connect-Account 'mario@example.com'

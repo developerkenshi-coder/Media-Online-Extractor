@@ -12,12 +12,14 @@ using System.Windows.Threading;
 
 namespace MediaOnlineExtractor
 {
-    public enum Passo { Accesso, Codice, Riepilogo, Download }
+    public enum Servizio { ICloud, Google }
+
+    public enum Passo { Accesso, Codice, Esportazione, Riepilogo, Download }
 
     public enum Esito { Attivo, InFermata, Fermo, Incompleto, Finito }
 
     /// <summary>
-    /// Un account Apple con il suo motore, la sua sessione e la sua cartella. Non conosce la finestra:
+    /// Un account iCloud (motore icloudpd) o Google (esportazione di Takeout) con la sua cartella. Non conosce la finestra:
     /// espone solo lo stato da mostrare e segnala i cambiamenti con Cambiato. Vive sul thread della finestra.
     /// </summary>
     public sealed class Account : INotifyPropertyChanged
@@ -41,6 +43,8 @@ namespace MediaOnlineExtractor
         readonly List<KeyValuePair<string, string>> telefoniLetti = new List<KeyValuePair<string, string>>();
 
         Motore motore;
+        Takeout takeout;
+        Task importazione;
         bool perDownload, codiceErrato, interrotto, lettura, chiuso;
         string statoPrecedente = "", ultimoErrore = "";
         int inviiPassword, nonElencati;
@@ -51,6 +55,12 @@ namespace MediaOnlineExtractor
 
         // ---- stato mostrato dalla finestra ----
         public Passo Passo;
+        public Servizio Servizio;
+        /// <summary>L'utente ha scelto il servizio a mano: l'indirizzo non lo cambia più.</summary>
+        public bool ServizioScelto;
+        public bool Ricorda;
+        /// <summary>L'email con cui l'accesso è riuscito; null se non è mai riuscito.</summary>
+        public string EmailCollegata;
         // accesso
         public string Email = "", Password = "", AttesaAccesso, ErroreAccesso;
         public bool DettagliAccesso;
@@ -58,7 +68,12 @@ namespace MediaOnlineExtractor
         public string Codice = "", IstruzioniCodice = "", ErroreCodice, AttesaCodice, SmsScelto;
         public bool SoloScelta;
         public List<KeyValuePair<string, string>> Telefoni = new List<KeyValuePair<string, string>>();
+        // esportazione di Google
+        public List<string> Zip = new List<string>();
+        public bool ZipScelti;
+        public string ErroreEsportazione;
         // riepilogo
+        public string NotaRiepilogo;
         public int Totale = -1, Video = -1;
         public bool ConteggiChiusi, OgniOra, InAvvio;
         public string Destinazione = "", ErroreRiepilogo;
@@ -94,10 +109,44 @@ namespace MediaOnlineExtractor
         public void ScriviEmail(string testo)
         {
             Email = testo;
-            if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs("Nome"));
+            if (!ServizioScelto) Servizio = Riconosci(testo);
+            if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs(null));
+        }
+
+        /// <summary>
+        /// Dall'indirizzo si riconosce solo Gmail. Un account Apple può avere qualunque indirizzo, anche Gmail,
+        /// e un dominio aziendale può essere di Google: per questo la scelta resta modificabile.
+        /// </summary>
+        public static Servizio Riconosci(string email)
+        {
+            return Regex.IsMatch(email.Trim(), @"@(gmail|googlemail)\.com$", RegexOptions.IgnoreCase) ? Servizio.Google : Servizio.ICloud;
+        }
+
+        public bool Google { get { return Servizio == Servizio.Google; } }
+
+        /// <summary>Null se l'account non va conservato.</summary>
+        public Ricordo DaRicordare
+        {
+            get
+            {
+                if (!Ricorda || EmailCollegata == null) return null;
+                return new Ricordo { Numero = Numero, Email = EmailCollegata, Servizio = Servizio, Destinazione = Destinazione, OgniOra = OgniOra };
+            }
+        }
+
+        public void Carica(Ricordo r)
+        {
+            Email = EmailCollegata = r.Email;
+            Servizio = r.Servizio;
+            ServizioScelto = Ricorda = true;
+            Destinazione = r.Destinazione ?? "";
+            OgniOra = r.OgniOra;
+            if (Google) Passo = Passo.Esportazione;
         }
 
         public string Nome { get { return Email.Trim().Length == 0 ? "Nuovo account" : Email.Trim(); } }
+
+        public string Riga { get { return (Email.Trim().Length == 0 ? "" : Google ? "Google · " : "iCloud · ") + Riassunto; } }
 
         public string Riassunto
         {
@@ -109,6 +158,8 @@ namespace MediaOnlineExtractor
                         return AttesaAccesso != null ? "Accesso in corso" : ErroreAccesso != null ? "Accesso non riuscito" : "Da collegare";
                     case Passo.Codice:
                         return AttesaCodice != null ? "Verifica del codice" : "Serve il codice";
+                    case Passo.Esportazione:
+                        return ErroreEsportazione != null ? "File non leggibili" : Zip.Count > 0 ? "File trovati: " + N(Zip.Count) : "In attesa dei file";
                     case Passo.Riepilogo:
                         return Totale < 0 ? "Conto foto e video" : Totale == 0 ? "Nessuna foto" : "Pronto: " + N(Totale) + " elementi";
                     default:
@@ -126,6 +177,7 @@ namespace MediaOnlineExtractor
             get
             {
                 return (Passo == Passo.Codice && AttesaCodice == null) || (Passo == Passo.Accesso && ErroreAccesso != null) ||
+                    (Passo == Passo.Esportazione && Zip.Count > 0) ||
                     (Passo == Passo.Download && (Esito == Esito.Incompleto || (Esito == Esito.Fermo && !interrottoDaUtente)));
             }
         }
@@ -155,13 +207,22 @@ namespace MediaOnlineExtractor
         {
             if (AttesaAccesso != null) return;
             string e = Email.Trim();
-            if (!Regex.IsMatch(e, @"^[^\s@]+@[^\s@]+$") || e.StartsWith("-")) { FallisciAccesso("Scrivi l'indirizzo email completo dell'account Apple.", false); return; }
-            if (altri(this).Any(a => string.Equals(a.Email.Trim(), e, StringComparison.OrdinalIgnoreCase) && (a.Passo != Passo.Accesso || a.AttesaAccesso != null)))
+            if (!Regex.IsMatch(e, @"^[^\s@]+@[^\s@]+$") || e.StartsWith("-")) { FallisciAccesso("Scrivi l'indirizzo email completo dell'account.", false); return; }
+            if (altri(this).Any(a => a.Servizio == Servizio && string.Equals(a.Email.Trim(), e, StringComparison.OrdinalIgnoreCase) && (a.Passo != Passo.Accesso || a.AttesaAccesso != null)))
             {
                 FallisciAccesso("Questo account è già nell'elenco.", false);
                 return;
             }
-            if (Password.Length == 0) { FallisciAccesso("Scrivi la password dell'account Apple.", false); return; }
+            if (Google)
+            {
+                Email = EmailCollegata = e;
+                ErroreAccesso = null;
+                Passo = Passo.Esportazione;
+                Avvisa();
+                return;
+            }
+            // un account ricordato prova prima con la sessione salvata
+            if (Password.Length == 0 && e != EmailCollegata) { FallisciAccesso("Scrivi la password dell'account Apple.", false); return; }
             Email = e;
             codiceErrato = false;
             registro.Clear();
@@ -207,7 +268,7 @@ namespace MediaOnlineExtractor
         public async Task TornaAllAccesso()
         {
             await ChiudiMotore(false);
-            await Task.Run(delegate { area.NuovaSessione(Numero); });
+            if (EmailCollegata == null) await Task.Run(delegate { area.NuovaSessione(Numero); });
             Password = Codice = "";
             codiceErrato = false;
             ErroreCodice = null;
@@ -265,6 +326,7 @@ namespace MediaOnlineExtractor
             if (Passo != Passo.Riepilogo)
             {
                 Passo = Passo.Riepilogo;
+                EmailCollegata = Email;
                 AttesaAccesso = AttesaCodice = ErroreRiepilogo = null;
                 if (Destinazione.Length == 0) Destinazione = CartellaProposta();
             }
@@ -273,7 +335,7 @@ namespace MediaOnlineExtractor
 
         string CartellaProposta()
         {
-            string radice = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Foto iCloud");
+            string radice = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), Google ? "Foto Google" : "Foto iCloud");
             string breve = Path.Combine(radice, Regex.Replace(Email.Split('@')[0], "[^A-Za-z0-9._-]", "_").TrimEnd('.'));
             if (CartellaLibera(breve)) return breve;
             return Path.Combine(radice, Regex.Replace(Email, "[^A-Za-z0-9._@-]", "_").TrimEnd('.')); // mario@example.com e mario@example.org
@@ -312,6 +374,97 @@ namespace MediaOnlineExtractor
             catch (Exception) { return "Non riesco a scrivere in questa cartella. Scegline un'altra."; }
         }
 
+        // ------------------------------------------------------------ esportazione di Google
+
+        /// <summary>Cerca le esportazioni già scaricate. Con più account Google non si sa di chi sono: le sceglie l'utente.</summary>
+        public async Task CercaZip()
+        {
+            if (Passo != Passo.Esportazione || ZipScelti) return;
+            var trovati = altri(this).Any(a => a.Google) ? new List<string>() : await Task.Run(delegate { return Takeout.Cerca(); });
+            if (chiuso || Passo != Passo.Esportazione || ZipScelti || trovati.SequenceEqual(Zip)) return;
+            Zip = trovati;
+            ErroreEsportazione = null;
+            Avvisa();
+        }
+
+        public void ScegliZip(IEnumerable<string> file)
+        {
+            Zip = file.OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+            ZipScelti = true;
+            ErroreEsportazione = null;
+            Avvisa();
+        }
+
+        /// <summary>Torna alla scelta dei file, anche per importare un'esportazione nuova.</summary>
+        public void CambiaZip()
+        {
+            Zip = new List<string>();
+            ZipScelti = false;
+            ErroreEsportazione = null;
+            Passo = Passo.Esportazione;
+            Avvisa();
+        }
+
+        /// <summary>Legge gli zip e conta foto e video, senza estrarre nulla.</summary>
+        public async Task UsaZip()
+        {
+            if (Passo != Passo.Esportazione || Zip.Count == 0) return;
+            Totale = Video = -1;
+            ConteggiChiusi = false;
+            NotaRiepilogo = null;
+            VaiAlRiepilogo();
+            var scelti = Zip;
+            var t = new Takeout(scelti);
+            string errore = null;
+            try { await Task.Run(delegate { t.Conta(); }); }
+            catch (Exception ex) { registro.Add(ex.ToString()); errore = ex.Message; }
+            if (chiuso || scelti != Zip) return;
+            if (errore == null && t.Totale == 0) errore = "In questi file non ci sono foto o video di Google Foto.";
+            if (errore != null)
+            {
+                Passo = Passo.Esportazione;
+                ErroreEsportazione = errore;
+                Avvisa();
+                return;
+            }
+            Totale = t.Totale;
+            Video = t.Video;
+            ConteggiChiusi = true;
+            NotaRiepilogo = t.Avvertenza ?? "Alla fine restano solo foto e video: i file zip importati vanno nel Cestino.";
+            Avvisa();
+        }
+
+        async Task Importa(string p)
+        {
+            interrotto = false;
+            Titolo = "Ordino le foto…";
+            var t = takeout = new Takeout(Zip);
+            importazione = Task.Run(delegate { t.Importa(p); });
+            timer.Start();
+            string errore = null;
+            try { await importazione; }
+            catch (Exception ex) { registro.Add(ex.ToString()); errore = ex.Message; }
+            registro.AddRange(t.Errori);
+            LeggiImportazione(t);
+            if (t != takeout) return; // fermata: lo stato lo scrive chi l'ha fermata
+            takeout = null;
+            timer.Stop();
+            if (t.DiscoPieno) { Fermato("Spazio esaurito", "Il disco è pieno. Libera spazio e premi Riprendi, oppure scegli una cartella su un altro disco.", true); return; }
+            if (errore != null) { Fermato("Importazione interrotta", errore, true); return; }
+            Fine();
+            Nota = Falliti > 0 ? Nota + " I file zip sono stati conservati." : t.Cestina();
+            Avvisa();
+        }
+
+        void LeggiImportazione(Takeout t)
+        {
+            if (t.Totale > 0) DaContare = t.Totale;
+            Contati = t.Fatti;
+            Salvati = t.Salvati;
+            Falliti = t.Falliti;
+            FileCorrente = t.FileCorrente;
+        }
+
         // ------------------------------------------------------------ download
 
         public async Task Scarica()
@@ -342,6 +495,8 @@ namespace MediaOnlineExtractor
             Nota = null;
             Avvisa();
 
+            if (Google) { await Importa(p); return; }
+
             // come il .bat originale (--directory, --username e, se richiesto, ogni 3600 secondi), ma con cartelle Anno\Mese
             var a = ArgomentiComuni();
             a.AddRange(new[] { "--username", Email, "--directory", p });
@@ -355,7 +510,7 @@ namespace MediaOnlineExtractor
             interrotto = true;
             Esito = Esito.InFermata;
             Titolo = "Mi fermo…";
-            Nota = "Finisco il file in corso.";
+            Nota = Google ? null : "Finisco il file in corso.";
             Avvisa();
             await ChiudiMotore(true);
             Fermato("Download fermato", Completato ? null : "Premi Riprendi per continuare: i file già scaricati vengono saltati.", false);
@@ -391,7 +546,7 @@ namespace MediaOnlineExtractor
                 Esito = Esito.Incompleto;
                 Titolo = "Mancano alcuni file";
                 Nota = (Falliti == 1 ? "1 file non è stato scaricato." : N(Falliti) + " file non sono stati scaricati.") +
-                    " Premi Riprendi per riprovare solo quelli. Se restano fuori, possono essere danneggiati su iCloud.";
+                    " Premi Riprendi per riprovare solo quelli." + (Google ? "" : " Se restano fuori, possono essere danneggiati su iCloud.");
             }
             else
             {
@@ -548,6 +703,7 @@ namespace MediaOnlineExtractor
 
         async Task Controlla()
         {
+            if (takeout != null) { LeggiImportazione(takeout); Avvisa(); return; }
             var m = motore;
             if (m == null || lettura) return;
             lettura = true;
@@ -566,7 +722,13 @@ namespace MediaOnlineExtractor
                 statoPrecedente = s.State;
                 if (s.State == "need_password")
                 {
-                    if (inviiPassword > 0 && s.Error != null)
+                    if (Password.Length == 0)
+                    {
+                        // account ricordato: la sessione salvata non basta più
+                        await ChiudiMotore(false);
+                        FallisciAccesso("La sessione Apple è scaduta. Scrivi di nuovo la password.", false);
+                    }
+                    else if (inviiPassword > 0 && s.Error != null)
                     {
                         string messaggio = Spiega(s.Error);
                         bool download = perDownload;
@@ -601,6 +763,15 @@ namespace MediaOnlineExtractor
         /// <summary>Chiude il motore; con "dolce" lascia finire il file in corso per qualche secondo.</summary>
         async Task ChiudiMotore(bool dolce)
         {
+            var t = takeout;
+            if (t != null)
+            {
+                takeout = null;
+                timer.Stop();
+                t.Annulla();
+                await Task.WhenAny(importazione); // gli errori li legge Importa
+                return;
+            }
             var m = motore;
             if (m == null) return;
             motore = null;
@@ -609,13 +780,13 @@ namespace MediaOnlineExtractor
             await Task.Run(delegate { m.Dispose(); });
         }
 
-        /// <summary>Chiude tutto e cancella la sessione Apple di questo account.</summary>
-        public async Task Chiudi()
+        /// <summary>Chiude tutto; con "dimentica" cancella anche la sessione Apple di questo account.</summary>
+        public async Task Chiudi(bool dimentica)
         {
             chiuso = true;
             await ChiudiMotore(false);
             Password = "";
-            await Task.Run(delegate { area.Rimuovi(Numero); });
+            await Task.Run(delegate { area.Rimuovi(Numero); if (dimentica) area.NuovaSessione(Numero); });
         }
 
         public string Registro { get { return string.Join(Environment.NewLine, registro); } }

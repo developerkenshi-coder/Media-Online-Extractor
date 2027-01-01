@@ -30,4 +30,24 @@ function Save-Foto($nome) {
     Move-Item "$env:FINTO_FOTO.tmp" $env:FINTO_FOTO
     Wait-Per { -not (Test-Path $env:FINTO_FOTO) } 10
 }
-function Stop-Prova { [void]$script:proc.CloseMainWindow(); if (-not $script:proc.WaitForExit(15000)) { 'NON CHIUSO'; $script:proc.Kill() } }
+function Get-Valore($id) { (Get-El $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
+function Switch-El($id) { (Get-El $id).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
+function Select-El($id) { (Get-El $id).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+function Get-Righe { $c = New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem); @($script:win.FindAll('Descendants', $c)) }
+function Select-Account($nome) { (Get-Righe | Where-Object { $_.Current.Name -eq $nome }).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+function Get-Elenco { (Get-Righe | ForEach-Object { "$($_.Current.Name): $($_.Current.HelpText)" }) -join ' | ' }
+function Connect-Account($nome) {
+    Set-Testo Email $nome; Set-Testo Password 'giusta'; Invoke-El LoginButton
+    Wait-Per { (Get-Elenco) -like "*${nome}: Serve il codice*" }; Set-Testo Code '123456'; Invoke-El CodeButton
+    Wait-Per { (Get-Testo CountVideos) -eq '936' }
+}
+function Assert-Uguale($cosa, $trovato, $atteso) {
+    if ("$trovato" -cne "$atteso") { throw "$cosa`: atteso [$atteso], trovato [$trovato]" }
+    "ok: $cosa -> $trovato"
+}
+# la X apre sempre la richiesta: chiudere del tutto o restare in background
+function Open-Chiusura { [void]$script:proc.CloseMainWindow(); Wait-Per { Get-El CloseExit } 10 }
+function Stop-Prova {
+    try { $script:proc.Refresh(); if (-not $script:proc.HasExited) { Open-Chiusura; Invoke-El CloseExit } } catch { "chiusura: $_" }
+    if (-not $script:proc.WaitForExit(15000)) { 'NON CHIUSO'; $script:proc.Kill() }
+}

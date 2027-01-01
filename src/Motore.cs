@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -293,16 +294,19 @@ namespace MediaOnlineExtractor
     }
 
     /// <summary>
-    /// Cartella temporanea con il motore (uno per tutti) e, per ogni account, la sua sessione Apple.
-    /// Viene cancellata alla chiusura.
+    /// Cartella temporanea con il motore (uno per tutti), cancellata alla chiusura, e cartella dei dati
+    /// con la sessione Apple di ogni account: alla chiusura restano solo quelle degli account ricordati.
     /// </summary>
     public sealed class AreaTemporanea
     {
 #if PROVA
         internal const string Prefisso = "MediaOnlineExtractorProva-"; // la prova non tocca un programma vero aperto
+        const string NomeDati = "Media Online Extractor Prova";
 #else
         internal const string Prefisso = "MediaOnlineExtractor-";
+        const string NomeDati = "Media Online Extractor";
 #endif
+        public static readonly string Dati = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NomeDati);
         readonly object estrazione = new object();
         public readonly string Radice, Exe;
 
@@ -317,7 +321,7 @@ namespace MediaOnlineExtractor
         }
 
         public string Cartella(int numero) { return Path.Combine(Radice, "account" + numero); }
-        public string Sessione(int numero) { return Path.Combine(Cartella(numero), "sessione"); }
+        public string Sessione(int numero) { return Path.Combine(Dati, "account" + numero); }
         public string Temp(int numero) { return Path.Combine(Cartella(numero), "tmp"); }
 
         /// <summary>Crea le cartelle dell'account ed estrae il motore la prima volta.</summary>
@@ -338,6 +342,14 @@ namespace MediaOnlineExtractor
         public void NuovaSessione(int numero) { Cancella(Sessione(numero)); }
 
         public void Rimuovi(int numero) { Cancella(Cartella(numero)); }
+
+        /// <summary>Cancella le sessioni rimaste da una chiusura brusca, tranne quelle degli account ricordati.</summary>
+        public void TieniSessioni(IEnumerable<int> numeri)
+        {
+            if (!Directory.Exists(Dati)) return;
+            var tenute = new HashSet<string>(numeri.Select(Sessione), StringComparer.OrdinalIgnoreCase);
+            foreach (var d in Directory.GetDirectories(Dati, "account*")) if (!tenute.Contains(d)) Cancella(d);
+        }
 
         public void Elimina() { Cancella(Radice); }
 

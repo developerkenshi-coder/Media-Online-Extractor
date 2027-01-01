@@ -12,11 +12,33 @@ permissions:
 jobs:
   exe:
     runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
     steps:
       - uses: actions/checkout@v5
       - name: Crea l'exe
-        shell: powershell
         run: ./crea-exe.ps1
+      - name: Crea la versione di prova
+        run: ./crea-exe.ps1 -Prova
+      - name: Prova account ricordati e background
+        run: ./test/prova-ricorda.ps1 C:\prove
+      - name: Prova Google Foto
+        run: ./test/prova-takeout.ps1 C:\prove
+      - name: Prova iCloud
+        run: |
+          ./test/prova-flusso.ps1 C:\prove
+          foreach ($s in 'adp', 'falliti', 'pieno', 'caduta', 'ogniora') { "--- $s"; ./test/prova-flusso.ps1 C:\prove $s }
+      - name: Prova più account insieme
+        run: ./test/prova-multi.ps1 C:\prove
+      - name: Prova l'exe vero, senza rete
+        run: ./test/prova-exe-vero.ps1 "uscita\Media Online Extractor.exe"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: schermate
+          path: C:\prove\foto*
       - uses: actions/upload-artifact@v5
         with:
           name: Media Online Extractor
@@ -24,7 +46,6 @@ jobs:
           if-no-files-found: error
       - name: Pubblica nelle Releases
         if: startsWith(github.ref, 'refs/tags/v')
-        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create $env:GITHUB_REF_NAME "uscita/Media Online Extractor.exe" --generate-notes

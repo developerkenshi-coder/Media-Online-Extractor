@@ -66,8 +66,9 @@ if ($Prova -and -not $MotoreVero) {
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /warn:4 "/out:$exe" $define `
     "/win32icon:$ico" "/win32manifest:$qui\src\app.manifest" `
     "/lib:$fw\WPF" /r:PresentationCore.dll /r:PresentationFramework.dll /r:WindowsBase.dll `
-    /r:System.Xaml.dll /r:System.Web.Extensions.dll `
+    /r:System.Xaml.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
     "/resource:$motore,motore.exe" "/resource:$qui\src\Finestra.xaml,finestra.xaml" "/resource:$ico,icona.ico" `
-    "$qui\src\Finestra.cs" "$qui\src\Account.cs" "$qui\src\Motore.cs" "$qui\src\Scena.cs" "$qui\src\SceltaCartella.cs"
+    "$qui\src\Finestra.cs" "$qui\src\Account.cs" "$qui\src\Motore.cs" "$qui\src\Memoria.cs" "$qui\src\Takeout.cs" "$qui\src\Scena.cs" "$qui\src\SceltaCartella.cs"
 if ($LASTEXITCODE) { throw 'Compilazione non riuscita' }
 Get-Item $exe | Select-Object Name, Length

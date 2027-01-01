@@ -152,6 +152,7 @@
   </Window.Resources>
 
   <Grid>
+  <Grid>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="220"/>
       <ColumnDefinition Width="350"/>
@@ -162,6 +163,9 @@
     <DockPanel Margin="12,30,12,28">
       <TextBlock DockPanel.Dock="Top" Margin="11,0,0,10" FontSize="16" FontWeight="SemiBold" Text="Account"/>
       <Button x:Name="AddButton" DockPanel.Dock="Bottom" Style="{StaticResource Secondary}" Content="Aggiungi account"/>
+      <CheckBox x:Name="Remember" DockPanel.Dock="Bottom" Margin="11,8,0,14" FontSize="13" Foreground="#1F2933" VerticalContentAlignment="Center" Content="Ricorda questo account"
+                ToolTip="Alla prossima apertura ritrovi l'account già collegato. La password non viene salvata."/>
+      <TextBlock x:Name="RememberError" DockPanel.Dock="Bottom" Margin="11,8,0,0" TextWrapping="Wrap" FontSize="12" Foreground="#B3261E" Visibility="Collapsed" Text="Non riesco a salvare gli account su questo computer." AutomationProperties.LiveSetting="Assertive"/>
       <TextBlock x:Name="Overall" DockPanel.Dock="Bottom" Margin="11,8,0,12" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" Visibility="Collapsed"/>
       <ListBox x:Name="Accounts" BorderThickness="0" Background="Transparent" Padding="0" ItemContainerStyle="{StaticResource AccountRow}"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Account">
@@ -172,7 +176,7 @@
                 <Ellipse DockPanel.Dock="Right" Width="9" Height="9" Margin="6,2,0,0" Fill="#C25A00" Visibility="{Binding Pallino}" ToolTip="Serve il tuo intervento"/>
                 <TextBlock Text="{Binding Nome}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="13" Foreground="#1F2933"/>
               </DockPanel>
-              <TextBlock Text="{Binding Riassunto}" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,2,0,5" Foreground="#5B6672"/>
+              <TextBlock Text="{Binding Riga}" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,2,0,5" Foreground="#5B6672"/>
               <ProgressBar Height="4" Maximum="100" Value="{Binding Percento, Mode=OneWay}" Visibility="{Binding BarraVisibile}" Foreground="#0F766E" Background="#DDE2E7" BorderThickness="0"/>
             </StackPanel>
           </DataTemplate>
@@ -224,15 +228,20 @@
 
       <!-- 1. Accesso -->
       <DockPanel x:Name="PageLogin">
-        <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Body}" FontSize="12.5" LineHeight="17"
-                   Text="La password viene inviata soltanto ad Apple e non viene salvata su questo computer. Alla chiusura del programma l'accesso viene cancellato. Programma indipendente, non realizzato da Apple."/>
+        <TextBlock x:Name="LoginPrivacy" DockPanel.Dock="Bottom" Style="{StaticResource Body}" FontSize="12.5" LineHeight="17"/>
         <StackPanel>
           <TextBlock Style="{StaticResource Body}" Text="Passo 1 di 4"/>
-          <TextBlock Style="{StaticResource H1}" Margin="0,2,0,22" Text="Accedi con l'account Apple"/>
+          <TextBlock Style="{StaticResource H1}" Margin="0,2,0,22" Text="Collega un account"/>
           <TextBlock Style="{StaticResource Label}" Text="Email"/>
           <TextBox x:Name="Email" AutomationProperties.Name="Email"/>
-          <TextBlock Style="{StaticResource Label}" Margin="0,16,0,6" Text="Password"/>
-          <PasswordBox x:Name="Password" AutomationProperties.Name="Password"/>
+          <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+            <RadioButton x:Name="ServiceICloud" GroupName="Service" Content="iCloud" Foreground="#1F2933" VerticalContentAlignment="Center"/>
+            <RadioButton x:Name="ServiceGoogle" GroupName="Service" Margin="22,0,0,0" Content="Google Foto" Foreground="#1F2933" VerticalContentAlignment="Center"/>
+          </StackPanel>
+          <StackPanel x:Name="PasswordPanel">
+            <TextBlock Style="{StaticResource Label}" Margin="0,16,0,6" Text="Password dell'account Apple"/>
+            <PasswordBox x:Name="Password" AutomationProperties.Name="Password"/>
+          </StackPanel>
           <Button x:Name="LoginButton" Style="{StaticResource Primary}" Margin="0,22,0,0" Content="Accedi"/>
           <Button x:Name="LoginCancel" Style="{StaticResource Link}" Margin="0,8,0,0" Content="Annulla" Visibility="Collapsed"/>
           <TextBlock x:Name="LoginBusy" Style="{StaticResource Body}" Margin="0,14,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
@@ -258,6 +267,24 @@
         </StackPanel>
         <Button x:Name="CodeBack" Style="{StaticResource Link}" Margin="0,10,0,0" Content="Torna all'accesso"/>
       </StackPanel>
+
+      <!-- 2. Esportazione di Google -->
+      <DockPanel x:Name="PageExport" Visibility="Collapsed">
+        <Button x:Name="UseZips" DockPanel.Dock="Bottom" Style="{StaticResource Primary}" Content="Usa questi file"/>
+        <StackPanel>
+          <TextBlock Style="{StaticResource Body}" Text="Passo 2 di 4"/>
+          <TextBlock Style="{StaticResource H1}" Margin="0,2,0,2" Text="Esporta da Google Foto"/>
+          <DockPanel><Button x:Name="ExportLogout" DockPanel.Dock="Right" Style="{StaticResource Link}" Margin="12,0,0,0" Content="Esci dall'account"/><TextBlock x:Name="ExportAccount" Style="{StaticResource Body}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/></DockPanel>
+          <TextBlock Style="{StaticResource Body}" Margin="0,12,0,0" Text="1. Apri Google Takeout e accedi: trovi già selezionato solo Google Foto."/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,6,0,0" Text="2. Scegli il formato .zip e la dimensione 50 GB, poi crea l'esportazione."/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,6,0,0" Text="3. Google ti scrive quando è pronta, dopo minuti o giorni. Scarica tutti i file nella cartella Download: li trovo da solo."/>
+          <Button x:Name="OpenTakeout" Style="{StaticResource Secondary}" Margin="0,16,0,18" Content="Apri Google Takeout"/>
+          <TextBlock Style="{StaticResource Label}" Margin="0" Text="File dell'esportazione"/>
+          <TextBlock x:Name="ExportFound" Style="{StaticResource Body}" Margin="0,4,0,0" MaxHeight="60" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+          <Button x:Name="ChooseZips" Style="{StaticResource Link}" Content="Scegli i file…"/>
+          <TextBlock x:Name="ExportError" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="#B3261E" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
+        </StackPanel>
+      </DockPanel>
 
       <!-- 3. Riepilogo -->
       <DockPanel x:Name="PageSummary" Visibility="Collapsed">
@@ -285,6 +312,8 @@
           <CheckBox x:Name="Watch" Margin="0,16,0,0" Foreground="#1F2933" VerticalContentAlignment="Center">
             <TextBlock TextWrapping="Wrap" Text="Alla fine resta aperto e ricontrolla ogni ora le foto nuove"/>
           </CheckBox>
+          <TextBlock x:Name="SummaryNote" Style="{StaticResource Body}" Margin="0,12,0,0" Visibility="Collapsed"/>
+          <Button x:Name="ChangeZips" Style="{StaticResource Link}" Content="Cambia i file dell'esportazione" Visibility="Collapsed"/>
           <TextBlock x:Name="SummaryError" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="#B3261E" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
         </StackPanel>
       </DockPanel>
@@ -320,5 +349,19 @@
         </StackPanel>
       </DockPanel>
     </Grid>
+  </Grid>
+
+  <!-- Richiesta alla chiusura -->
+  <Grid x:Name="CloseOverlay" Background="#A61F2933" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+    <Border Width="430" Padding="30,26,30,20" CornerRadius="10" Background="White" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel>
+        <TextBlock Style="{StaticResource H1}" FontSize="21" Text="Chiudere il programma?"/>
+        <TextBlock x:Name="CloseText" Style="{StaticResource Body}" Margin="0,8,0,20" AutomationProperties.LiveSetting="Assertive"/>
+        <Button x:Name="CloseHide" Style="{StaticResource Primary}" Content="Tieni in background"/>
+        <Button x:Name="CloseExit" Style="{StaticResource Secondary}" Margin="0,8,0,0" Content="Chiudi del tutto"/>
+        <Button x:Name="CloseCancel" Style="{StaticResource Link}" Margin="0,8,0,0" HorizontalAlignment="Center" Content="Annulla" IsCancel="True"/>
+      </StackPanel>
+    </Border>
+  </Grid>
   </Grid>
 </Window>
