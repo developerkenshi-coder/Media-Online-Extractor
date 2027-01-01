@@ -1,8 +1,10 @@
 ﻿# Funzioni per guidare la finestra vera nelle prove (UI Automation).
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $script:A = [Windows.Automation.AutomationElement]
-function Start-Prova($exe) {
-    $script:proc = Start-Process $exe -PassThru
+$env:FINTO_SPAZIO = '9000000000000' # il disco del PC delle prove può essere quasi pieno
+function Start-Prova($exe, [switch]$Aperto) {
+    $p = Start-Process $exe -PassThru
+    if (-not $Aperto) { $script:proc = $p } # già in background: il secondo avvio mostra la finestra del primo
     foreach ($i in 1..60) { Start-Sleep -Milliseconds 250; $script:proc.Refresh(); if ($script:proc.MainWindowHandle -ne 0) { break } }
     $script:hwnd = $script:proc.MainWindowHandle
     $script:win = $A::FromHandle($script:hwnd)
@@ -33,7 +35,14 @@ function Save-Foto($nome) {
 function Get-Valore($id) { (Get-El $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
 function Switch-El($id) { (Get-El $id).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
 function Select-El($id) { (Get-El $id).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
-function Get-Righe { $c = New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem); @($script:win.FindAll('Descendants', $c)) }
+function Get-Righe { $c = New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem); @((Get-El Accounts).FindAll('Children', $c)) }
+function Select-Voce($id, $nome) {
+    $menu = Get-El $id
+    $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 300
+    $menu.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition($A::NameProperty, $nome))).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $menu.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+}
+function Switch-Nome($n) { $script:win.FindFirst('Descendants', (New-Object Windows.Automation.AndCondition((New-Object Windows.Automation.PropertyCondition($A::NameProperty, $n)), (New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::CheckBox))))).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
 function Select-Account($nome) { (Get-Righe | Where-Object { $_.Current.Name -eq $nome }).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 function Get-Elenco { (Get-Righe | ForEach-Object { "$($_.Current.Name): $($_.Current.HelpText)" }) -join ' | ' }
 function Connect-Account($nome) {

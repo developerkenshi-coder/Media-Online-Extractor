@@ -25,7 +25,8 @@ jobs:
           - { nome: ricorda, comando: './test/prova-ricorda.ps1 C:\prove' }
           - { nome: takeout, comando: './test/prova-takeout.ps1 C:\prove' }
           - { nome: flusso, comando: './test/prova-flusso.ps1 C:\prove' }
-          - { nome: scenari, comando: 'foreach ($s in "adp", "falliti", "pieno", "caduta", "ogniora") { "--- $s"; ./test/prova-flusso.ps1 C:\prove $s }' }
+          - { nome: scenari, comando: 'foreach ($s in "adp", "adpscade", "falliti", "pieno", "caduta", "ogniora") { "--- $s"; ./test/prova-flusso.ps1 C:\prove $s }' }
+          - { nome: opzioni, comando: './test/prova-opzioni.ps1 C:\prove' }
           - { nome: multi, comando: './test/prova-multi.ps1 C:\prove' }
     steps:
       - uses: actions/checkout@v5
@@ -43,6 +44,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - name: Controlla le traduzioni
+        run: ./test/prova-testi.ps1
       - name: Crea l'exe
         run: ./crea-exe.ps1
       - name: Prova l'exe vero, senza rete

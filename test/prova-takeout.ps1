@@ -2,13 +2,14 @@
 param([string]$Lavoro)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\guida.ps1"
-Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem, System.Drawing
 $script:foto = Join-Path $Lavoro 'foto-takeout'
 $download = Join-Path $Lavoro 'download'
 $dest = Join-Path $Lavoro 'google à €'
 foreach ($d in $download, $dest) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
 New-Item -ItemType Directory -Force $script:foto, $download | Out-Null
 $env:FINTO_DOWNLOAD = $download
+$env:FINTO_ATTESA = '2'
 $env:FINTO_FOTO = Join-Path $Lavoro 'richiesta-foto.txt'
 $radice = 'Takeout/Google Foto'
 $anno = "$radice/Foto da 2024"
@@ -17,7 +18,7 @@ function New-Zip($nome, $voci) {
     $z = [IO.Compression.ZipFile]::Open("$download\$nome.tmp", 'Create')
     foreach ($v in $voci.GetEnumerator()) {
         $s = $z.CreateEntry($v.Key).Open()
-        $b = [Text.Encoding]::UTF8.GetBytes($v.Value); $s.Write($b, 0, $b.Length); $s.Close()
+        $b = if ($v.Value -is [byte[]]) { $v.Value } else { [Text.Encoding]::UTF8.GetBytes($v.Value) }; $s.Write($b, 0, $b.Length); $s.Close()
     }
     $z.Dispose()
     Move-Item "$download\$nome.tmp" "$download\$nome" # come il browser: il nome vero arriva alla fine
@@ -25,6 +26,22 @@ function New-Zip($nome, $voci) {
 function Json($titolo, $mese) {
     $t = [DateTimeOffset]::new(2024, $mese, 15, 12, 0, 0, [TimeSpan]::Zero).ToUnixTimeSeconds()
     '{"title":"' + $titolo + '","photoTakenTime":{"timestamp":"' + $t + '","formatted":"x"}}'
+}
+# JPEG vero; con una data, la porta già scritta dentro
+function New-Jpeg($colore, $data) {
+    $b = New-Object Drawing.Bitmap 64, 48
+    $g = [Drawing.Graphics]::FromImage($b); $g.Clear($colore); $g.Dispose()
+    if ($data) {
+        $p = [Runtime.Serialization.FormatterServices]::GetUninitializedObject([Drawing.Imaging.PropertyItem])
+        $p.Id = 0x9003; $p.Type = 2; $p.Value = [Text.Encoding]::ASCII.GetBytes("$data`0"); $p.Len = $p.Value.Length
+        $b.SetPropertyItem($p)
+    }
+    $m = New-Object IO.MemoryStream; $b.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()
+    , $m.ToArray()
+}
+function Get-Exif($file, $id) {
+    $i = [Drawing.Image]::FromFile($file)
+    try { if ($i.PropertyIdList -contains $id) { , $i.GetPropertyItem($id).Value } } finally { $i.Dispose() }
 }
 function New-Esportazione {
     $lungo = 'Screenshot_20240115-101010_Una app con nome lungo.jpg'
@@ -98,6 +115,33 @@ try {
     Invoke-El SideAction; Use-Zip 2; Import-Zip
     Assert-Uguale 'seconda importazione' (Get-Testo ProgressSaved) 'File salvati ora: 0'
     Assert-Uguale 'file dopo la seconda importazione' (Get-File) (($attesi | Sort-Object) -join '|')
+    Remove-Item "$dest\2024\07\video.mp4"
+    New-Esportazione
+    Invoke-El SideAction; Use-Zip 2; Import-Zip
+    Assert-Uguale 'torna solo il file cancellato' (Get-Testo ProgressSaved) 'File salvati ora: 1'
+    Assert-Uguale 'file dopo la terza importazione' (Get-File) (($attesi | Sort-Object) -join '|')
+
+    # --- dati di Google dentro i JPEG, data letta dalla foto, cartella con un nome qualunque
+    $nuda = New-Jpeg 'Teal'
+    $json = '{"title":"nuda.jpg","description":"Gita à mare","photoTakenTime":{"timestamp":"1710504000"},"geoData":{"latitude":-45.5,"longitude":9.25,"altitude":120.0}}'
+    New-Zip 'takeout-20260110T101010Z-001.zip' ([ordered]@{
+        'Takeout/Bilder/Bilder von 2024/nuda.jpg' = $nuda
+        'Takeout/Bilder/Bilder von 2024/nuda.jpg.supplemental-metadata.json' = $json
+        'Takeout/Bilder/Bilder von 2024/datata.jpg' = (New-Jpeg 'Orange' '2022:03:04 05:06:07')
+    })
+    Invoke-El SideAction; Use-Zip 1; Import-Zip
+    $f = "$dest\2024\03\nuda.jpg"
+    Assert-Uguale 'data scritta' ([Text.Encoding]::ASCII.GetString((Get-Exif $f 0x9003)).TrimEnd([char]0)) ([DateTimeOffset]::FromUnixTimeSeconds(1710504000).LocalDateTime.ToString('yyyy:MM:dd HH:mm:ss'))
+    Assert-Uguale 'descrizione scritta' ([Text.Encoding]::UTF8.GetString((Get-Exif $f 0x010E)).TrimEnd([char]0)) 'Gita à mare'
+    Assert-Uguale 'latitudine' "$([Text.Encoding]::ASCII.GetString((Get-Exif $f 1)).TrimEnd([char]0)) $([BitConverter]::ToUInt32((Get-Exif $f 2), 0) / [BitConverter]::ToUInt32((Get-Exif $f 2), 4))" 'S 45'
+    Assert-Uguale 'longitudine' "$([Text.Encoding]::ASCII.GetString((Get-Exif $f 3)).TrimEnd([char]0)) $([BitConverter]::ToUInt32((Get-Exif $f 4), 0) / [BitConverter]::ToUInt32((Get-Exif $f 4), 4))" 'E 9'
+    $dopo = [IO.File]::ReadAllBytes($f); $coda = [Math]::Min(300, $nuda.Length)
+    Assert-Uguale 'immagine intatta' ([Convert]::ToBase64String($dopo, $dopo.Length - $coda, $coda)) ([Convert]::ToBase64String($nuda, $nuda.Length - $coda, $coda))
+    Assert-Uguale 'data letta dalla foto' (Test-Path "$dest\2022\03\datata.jpg") 'True'
+    Remove-Item (Join-Path $env:LOCALAPPDATA 'Media Online Extractor Prova\importati.txt') # anche senza indice, la foto completata si riconosce
+    New-Zip 'takeout-20260110T101010Z-001.zip' ([ordered]@{ 'Takeout/Bilder/Bilder von 2024/nuda.jpg' = $nuda; 'Takeout/Bilder/Bilder von 2024/nuda.jpg.supplemental-metadata.json' = $json })
+    Invoke-El SideAction; Use-Zip 1; Import-Zip
+    Assert-Uguale 'foto completata, di nuovo' (Get-Testo ProgressSaved) 'File salvati ora: 0'
 
     # --- zip da conservare
     New-Zip 'takeout-20260202T101010Z-001.zip' ([ordered]@{ "$anno/a.jpg" = 'a'; 'Takeout/Drive/documento.docx' = 'x' })
@@ -126,7 +170,8 @@ try {
     # --- una foto illeggibile: le altre si salvano, lo zip resta
     $z = "$download\takeout-20260207T101010Z-001.zip"
     New-Zip 'takeout-20260207T101010Z-001.zip' ([ordered]@{ "$anno/rotta.jpg" = 'contenuto'; "$anno/sana.jpg" = 'sana' })
-    $b = [IO.File]::ReadAllBytes($z); $b[30 + [BitConverter]::ToUInt16($b, 26) + [BitConverter]::ToUInt16($b, 28)] = 7; [IO.File]::WriteAllBytes($z, $b)
+    # un solo byte cambiato nell'impronta attesa: lo zip si apre e si estrae, ma il contenuto non corrisponde
+    $b = [IO.File]::ReadAllBytes($z); $fine = [Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf("PK$([char]1)$([char]2)"); $b[$fine + 16] = $b[$fine + 16] -bxor 1; [IO.File]::WriteAllBytes($z, $b)
     Use-Zip 1; Import-Zip 'Mancano alcuni file'
     "nota -> $(Get-Testo ProgressNote)"
     Assert-Uguale 'zip con errori' (Get-Zip) 'takeout-20260207T101010Z-001.zip'
@@ -151,6 +196,16 @@ try {
     Wait-Per { (Get-Testo ProgressTitle) -eq 'Tutto scaricato' -and (Get-Testo ProgressNote) -match 'zip' } 120
     Assert-Uguale 'video ripreso' (Get-Item "$dest\2024\Senza mese\grande.mp4").Length (3000MB)
     Remove-Item "$dest\2024\Senza mese\grande.mp4"
+    # --- esportazioni periodiche: la prossima si importa da sola
+    New-Zip 'takeout-20260301T101010Z-001.zip' ([ordered]@{ "$anno/marzo.jpg" = 'marzo' })
+    Invoke-El SideAction; Use-Zip 1
+    Invoke-El OptionsButton; Wait-Per { Get-El OptAuto }; Switch-El OptAuto; Save-Foto 'g5-opzioni'; Invoke-El OptOk
+    Assert-Uguale 'opzione accesa' (Get-Testo OptionsSummary) 'Importo da solo le nuove esportazioni'
+    Import-Zip
+    New-Zip 'takeout-20260401T101010Z-001.zip' ([ordered]@{ "$anno/aprile.jpg" = 'aprile' })
+    Wait-Per { Test-Path "$dest\2024\Senza mese\aprile.jpg" } 30
+    Wait-Per { (Get-Zip) -eq '' }
+    'ok: importata da sola'
     Assert-Uguale 'solo foto e video' @(Get-ChildItem $dest -Recurse -File | Where-Object { $_.Extension -notin '.jpg', '.png', '.heic', '.mp4' }).Count '0'
 }
 catch { Save-Foto 'g-errore'; throw }

@@ -12,7 +12,7 @@ $env:FINTO_TRACCIA = Join-Path $Lavoro 'argomenti-ricorda.txt'
 $env:FINTO_SCENARIO = ''
 $env:FINTO_FOTO = Join-Path $Lavoro 'richiesta-foto.txt'
 $env:FINTO_DOWNLOAD = "$Lavoro\vuota"
-function Get-Dati { (Get-ChildItem $dati -Directory | Sort-Object Name | ForEach-Object Name) -join ', ' }
+function Get-Dati { (Get-ChildItem $dati -Filter 'account*' | Where-Object Name -ne 'account.json' | Sort-Object Name | ForEach-Object Name) -join ', ' }
 
 Start-Prova $exe
 try {
@@ -28,7 +28,7 @@ finally { Stop-Prova }
 $json = Get-Content "$dati\account.json" -Raw
 Assert-Uguale 'ricordati' ((($json | ConvertFrom-Json) | ForEach-Object Email) -join ', ') 'mario@example.com, luca@gmail.com'
 Assert-Uguale 'file con la password' @(Get-ChildItem $dati -Recurse -File | Select-String -Pattern 'giusta' -List).Count '0'
-Assert-Uguale 'sessioni rimaste' (Get-Dati) 'account1'
+Assert-Uguale 'sessioni rimaste, solo cifrate' (Get-Dati) 'account1.dat'
 
 Start-Prova $exe
 try {
@@ -50,7 +50,7 @@ try {
 }
 finally { Stop-Prova }
 
-Remove-Item "$dati\account1\sessione.txt" # come una sessione Apple scaduta
+Remove-Item "$dati\account1.dat" # come una sessione Apple scaduta
 Start-Prova $exe
 try {
     Wait-Per { (Get-El LoginError) -and (Get-Testo LoginError) }
@@ -63,5 +63,33 @@ try {
     Wait-Per { (Get-Righe).Count -eq 1 }
 }
 finally { Stop-Prova }
+
+# --- chiuso a metà download: riprende da solo, anche avviato da Windows senza finestra
+Start-Prova $exe
+try {
+    Connect-Account 'mario@example.com'
+    Set-Testo Destination "$Lavoro\ripresa"; Switch-El Remember
+    Invoke-El StartButton; Wait-Per { (Get-Testo ProgressCount) -as [int] -gt 20 }
+}
+finally { Stop-Prova }
+function Get-Scaricati { @(Get-ChildItem "$Lavoro\ripresa" -Recurse -File).Count }
+$prima = Get-Scaricati; "a meta -> $prima"
+if ($prima -ge 240) { throw 'aveva già finito' }
+$script:proc = Start-Process $exe '--background' -PassThru
+Wait-Per { (Get-Scaricati) -eq 240 } 60
+$script:proc.Refresh()
+Assert-Uguale 'ripreso senza finestra' $script:proc.MainWindowHandle '0'
+Assert-Uguale 'secondo avvio di Windows, uscito' (Start-Process $exe '--background' -PassThru).WaitForExit(15000) 'True'
+Start-Sleep 1; $script:proc.Refresh()
+Assert-Uguale 'ancora senza finestra' $script:proc.MainWindowHandle '0'
+Start-Prova $exe -Aperto
+try {
+    Wait-Per { (Get-Testo ProgressTitle) -eq 'Tutto scaricato' }
+    Save-Foto 'r3-ripreso'
+    Assert-Uguale 'registro su file' ([bool](Select-String "$dati\registro.txt" -Pattern 'Downloaded' -Quiet)) 'True'
+    Invoke-El SideAction; Wait-Per { (Get-Elenco) -like 'Nuovo account*' }
+}
+finally { Stop-Prova }
+Assert-Uguale 'password nel registro' @(Select-String "$dati\registro.txt" -Pattern 'giusta' -List).Count '0'
 Assert-Uguale 'dimenticati' (Get-Content "$dati\account.json" -Raw) '[]'
 Assert-Uguale 'sessioni dopo aver dimenticato' (Get-Dati) ''

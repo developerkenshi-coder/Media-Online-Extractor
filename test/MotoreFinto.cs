@@ -1,6 +1,7 @@
 // Finto icloudpd per provare l'interfaccia senza account Apple: stesse righe, domande e API locale di icloudpd 1.37.1.
 // Password "giusta" e codice 123456 vengono accettati. Non fa parte del programma distribuito.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -63,28 +64,47 @@ static class MotoreFinto
             File.WriteAllText(sessione, "ok");
             Log("INFO", "Great, you're all set up. The script can now be run without user interaction until 2FA expires.");
         }
-        if (scenario == "adp") { Log("ERROR", "Private db access disabled for this account. (ACCESS_DENIED)"); return 1; }
+        string consenso = Path.Combine(Arg(a, "--cookie-directory"), "consenso.txt");
+        if (scenario.StartsWith("adp") && !File.Exists(consenso))
+        {
+            if (Array.IndexOf(a, "--adp-web-access") < 0) { Log("ERROR", "Private db access disabled for this account. (ACCESS_DENIED)"); return 1; }
+            Log("INFO", "Approve the iCloud web access request on your Apple device (waiting 120s)");
+            Thread.Sleep(2500);
+            if (scenario == "adpscade") { Log("ERROR", "Timed out waiting for the iCloud web access approval"); return 1; }
+            File.WriteAllText(consenso, "ok");
+        }
         Thread.Sleep(1200);
 
-        if (Array.IndexOf(a, "--dry-run") >= 0)
+        if (Array.IndexOf(a, "--list-libraries") >= 0) { Console.WriteLine("SharedSync-1234-ABCD"); Console.WriteLine("PrimarySync"); return 0; }
+        if (Array.IndexOf(a, "--list-albums") >= 0) { Console.WriteLine("Albums:\nVideos\nFavorites\nRecently Deleted\nVacanze à €"); return 0; }
+
+        // un blocco per ogni --username, come icloudpd
+        var blocchi = new List<string[]>();
+        for (int i = 0; i < a.Length; i++)
         {
-            Elenca(12480, null, "x");
-            Thread.Sleep(900);
-            Elenca(936, null, "x");
-            return 0;
+            if (a[i] != "--username") continue;
+            int f = Array.IndexOf(a, "--username", i + 1);
+            blocchi.Add(new List<string>(a).GetRange(i, (f < 0 ? a.Length : f) - i).ToArray());
         }
-        string dir = Arg(a, "--directory");
+        bool prova = Array.IndexOf(a, "--dry-run") >= 0;
         while (true)
         {
-            Elenca(240, scenario, dir);
-            if (scenario == "caduta") { Log("ERROR", "HTTPSConnectionPool(host='p01'): Max retries exceeded"); return 1; }
-            if (Array.IndexOf(a, "--watch-with-interval") < 0) return 0;
-            for (attesa = 3600; attesa > 0; attesa--) { stato = "waiting"; Thread.Sleep(1000); }
+            foreach (var b in blocchi)
+            {
+                string fonte = Array.Find(b, x => x.StartsWith("--album=") || x.StartsWith("--library="));
+                int n = fonte == null ? (prova ? 12480 : 240) : fonte == "--album=Videos" ? 936 : fonte.StartsWith("--album=") ? 20 : 30;
+                Elenca(n, prova ? null : scenario, prova ? "x" : Arg(b, "--directory"), fonte == null ? "IMG" : fonte.StartsWith("--album=") ? "ALB" : "LIB");
+                if (prova) Thread.Sleep(900);
+                else if (scenario == "caduta") { Log("ERROR", "HTTPSConnectionPool(host='p01'): Max retries exceeded"); return 1; }
+            }
+            string ogni = Arg(a, "--watch-with-interval");
+            if (prova || ogni == null) return 0;
+            for (attesa = int.Parse(ogni); attesa > 0; attesa--) { stato = "waiting"; Thread.Sleep(1000); }
             attesa = 0; stato = "syncing";
         }
     }
 
-    static void Elenca(int n, string scenario, string dir)
+    static void Elenca(int n, string scenario, string dir, string nome)
     {
         Log("INFO", "Downloading " + n + " original photos and videos to " + dir + " ...");
         count = n;
@@ -95,7 +115,7 @@ static class MotoreFinto
             {
                 string d = Path.Combine(dir, struttura.Replace("{:", "").Replace("}", "").Replace("%Y", "2026").Replace("%m", "12").Replace("%d", "31").Replace("/", "\\"));
                 Directory.CreateDirectory(d);
-                string f = Path.Combine(d, "IMG_" + i.ToString("0000") + ".HEIC");
+                string f = Path.Combine(d, nome + "_" + i.ToString("0000") + ".HEIC");
                 if (scenario == "falliti" && i % 80 == 0) Log("ERROR", "Connection lost while downloading " + f + ": reset");
                 else if (!File.Exists(f)) { File.WriteAllText(f, utente); Log("INFO", "Downloaded " + f); }
                 if (scenario == "caduta" && i == 100) { count = counter = 0; return; }

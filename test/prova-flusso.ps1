@@ -36,13 +36,14 @@ try {
         "sms -> $(Get-Testo CodeHint)"; Save-Foto '6-sms'
     }
     Set-Testo Code '123456'; Invoke-El CodeButton
-    if ($Scenario -eq 'adp') { Wait-Per { (Get-El LoginError) -and (Get-Testo LoginError) }; "adp -> $(Get-Testo LoginError)"; Save-Foto 'adp'; return }
+    if ($Scenario -eq 'adp') { Wait-Per { (Get-El LoginBusy) -and (Get-Testo LoginBusy) -like '*Protezione avanzata*' -or (Get-Testo SummaryNote) -like '*Protezione avanzata*' }; 'adp -> richiesta spiegata' }
+    if ($Scenario -eq 'adpscade') { Wait-Per { (Get-El LoginError) -and (Get-Testo LoginError) }; "adp -> $(Get-Testo LoginError)"; Save-Foto 'adp'; return }
     if ($completo) { Wait-Per { Get-El CountTotal }; Save-Foto '7-conteggio' }
     Wait-Per { (Get-Testo CountVideos) -eq '936' }
     "conteggi -> $(Get-Testo CountTotal) / $(Get-Testo CountPhotos) / $(Get-Testo CountVideos)"
     Set-Testo Destination $dest
     if ($completo) { Start-Sleep -Milliseconds 300; Save-Foto '8-riepilogo' }
-    if ($Scenario -eq 'ogniora') { (Get-El Watch).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
+    if ($Scenario -eq 'ogniora') { Select-Voce Watch 'Ogni ora' }
     Invoke-El StartButton
     if ($completo) {
         Wait-Per { [int](Get-Testo ProgressCount) -gt 80 }
