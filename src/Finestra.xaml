@@ -334,7 +334,7 @@
         <StackPanel>
           <DockPanel>
             <Button x:Name="KofiButton" DockPanel.Dock="Right" VerticalAlignment="Top" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}"
-                    ToolTip="Sostieni il progetto!" ToolTipService.InitialShowDelay="100" AutomationProperties.Name="Sostieni il progetto!">
+                    ToolTip="Sostieni il progetto!" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Bottom" AutomationProperties.Name="Sostieni il progetto!">
               <Button.Template>
                 <ControlTemplate TargetType="Button">
                   <Border x:Name="Sfondo" Background="Transparent" CornerRadius="7" Padding="7">
