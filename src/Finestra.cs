@@ -744,7 +744,9 @@ namespace MediaOnlineExtractor
                 avvio.Focus();
             };
             B("SetLog").Click += delegate { try { Process.Start(Registro.Percorso); } catch (Win32Exception) { } };
-            B("SetDonate").Click += delegate { Apri("https://ko-fi.com/kenshi1299"); };
+            RoutedEventHandler dona = delegate { Apri("https://ko-fi.com/kenshi1299"); };
+            B("SetDonate").Click += dona;
+            B("KofiButton").Click += dona;
             B("SetClose").Click += delegate { Mostra("SettingsOverlay", false); B("SettingsButton").Focus(); };
             B("UpdateLink").Click += delegate { Apri(Aggiornamenti.Pagina); };
         }

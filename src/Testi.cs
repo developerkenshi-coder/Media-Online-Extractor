@@ -95,6 +95,7 @@ namespace MediaOnlineExtractor
             { "La lingua cambia alla prossima apertura.", "The language changes the next time you open the program." },
             { "Apri il registro", "Open the log" },
             { "Sostieni il progetto", "Support the project" },
+            { "Sostieni il progetto!", "Support the project!" },
             { "Il programma è gratis e resta gratis. Se ti è utile, puoi offrire un caffè a chi lo sviluppa.", "The program is free and stays free. If you find it useful, you can buy its developer a coffee." },
             { "Dona su Ko-fi", "Donate on Ko-fi" },
             { "Fatto", "Done" },

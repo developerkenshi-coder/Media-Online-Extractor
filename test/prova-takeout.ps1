@@ -108,6 +108,14 @@ try {
     Set-Testo Email 'mario@gmail.com'
     Assert-Uguale 'gmail.com, campo password' ([bool](Get-El Password)) 'False'
     Save-Foto 'g1-accesso'
+    Assert-Uguale 'logo Ko-fi, suggerimento' (Get-El KofiButton).Current.HelpText 'Sostieni il progetto!'
+    Add-Type -AssemblyName System.Windows.Forms
+    $script:win.SetFocus(); $q = (Get-El KofiButton).Current.BoundingRectangle
+    [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ([int]($q.X + 5)), ([int]($q.Y + 5)); Start-Sleep -Milliseconds 300
+    [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ([int]($q.X + $q.Width / 2)), ([int]($q.Y + $q.Height / 2)); Start-Sleep 1
+    $f = $script:win.Current.BoundingRectangle; $schermo = New-Object Drawing.Bitmap ([int]$f.Width), ([int]$f.Height)
+    $g = [Drawing.Graphics]::FromImage($schermo); $g.CopyFromScreen([int]$f.X, [int]$f.Y, 0, 0, $schermo.Size); $g.Dispose()
+    $schermo.Save((Join-Path $script:foto 'g1b-kofi.png')); $schermo.Dispose()
     Select-El ServiceICloud
     Assert-Uguale 'gmail.com usato con Apple, campo password' ([bool](Get-El Password)) 'True'
     Select-El ServiceGoogle
