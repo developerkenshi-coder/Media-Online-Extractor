@@ -127,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File test\prova-testi.ps1
 | `src/Account.cs` | Accesso, conteggi e download di un account |
 | `src/Motore.cs` | Avvio e controllo di icloudpd |
 | `src/Importatore.cs` | Copia in `Anno\Mese` senza doppioni, comune a Takeout e telefono |
-| `src/Takeout.cs` | Importazione delle esportazioni di Google |
+| `src/Takeout.cs`, `src/ArchivioZip.cs` | Importazione delle esportazioni di Google e lettura dei loro zip, anche oltre 4 GB |
 | `src/Telefono.cs` | Lettura di Android e iPhone collegati con il cavo |
 | `src/Metadati.cs` | Data, posizione e descrizione dentro foto e video |
 | `src/Memoria.cs` | Account ricordati, impostazioni, sessioni cifrate |

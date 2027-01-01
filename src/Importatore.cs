@@ -75,6 +75,9 @@ namespace MediaOnlineExtractor
         /// <summary>Con cartella null la foto può stare ovunque nella destinazione.</summary>
         protected bool GiaImportata(string chiave, string cartella, string destinazione) { return importati.Contiene(chiave, cartella, destinazione); }
 
+        /// <summary>La copia intatta di questa foto che un'importazione precedente ha lasciato fuori dai mesi; null se non c'è.</summary>
+        protected string SenzaMese(string chiave, string destinazione) { return importati.FuoriDaiMesi(chiave, destinazione); }
+
         protected static string NuovoParziale(string destinazione) { return Path.Combine(destinazione, Guid.NewGuid().ToString("N") + Parziale); }
 
         protected static string CartellaMese(string destinazione, DateTime utc)
@@ -164,10 +167,19 @@ namespace MediaOnlineExtractor
 
             public bool Contiene(string chiave, string cartella, string destinazione)
             {
+                return Trova(chiave, destinazione).Any(f => cartella == null || string.Equals(Path.GetDirectoryName(f), cartella, StringComparison.OrdinalIgnoreCase));
+            }
+
+            public string FuoriDaiMesi(string chiave, string destinazione)
+            {
+                return Trova(chiave, destinazione).FirstOrDefault(f => !Regex.IsMatch(Path.GetFileName(Path.GetDirectoryName(f)), "^[0-9]{2}$"));
+            }
+
+            IEnumerable<string> Trova(string chiave, string destinazione)
+            {
                 List<string[]> l;
-                if (!note.TryGetValue(chiave, out l)) return false;
-                return l.Any(r => (cartella != null ? string.Equals(Path.GetDirectoryName(r[1]), cartella, StringComparison.OrdinalIgnoreCase)
-                        : r[1].StartsWith(destinazione.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) && Firma(r[1]) == r[2] + "\t" + r[3]);
+                if (!note.TryGetValue(chiave, out l)) return new string[0];
+                return l.Where(r => r[1].StartsWith(destinazione.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) && Firma(r[1]) == r[2] + "\t" + r[3]).Select(r => r[1]);
             }
 
             static string Firma(string file)

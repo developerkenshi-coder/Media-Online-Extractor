@@ -23,6 +23,25 @@ function New-Zip($nome, $voci) {
     $z.Dispose()
     Move-Item "$download\$nome.tmp" "$download\$nome" # come il browser: il nome vero arriva alla fine
 }
+# riscrive l'indice come fa Google oltre i 4 GB: valori in zip64 e, in più, il numero del disco (28 byte)
+function Convert-Zip64($nome) {
+    $b = [IO.File]::ReadAllBytes("$download\$nome"); $f = $b.Length - 22
+    $quante = [BitConverter]::ToUInt16($b, $f + 10); $p = $inizio = [BitConverter]::ToUInt32($b, $f + 16)
+    $m = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter $m; $w.Write($b, 0, $inizio)
+    $pieno = [uint32]::MaxValue
+    foreach ($n in 1..$quante) {
+        $l = [BitConverter]::ToUInt16($b, $p + 28)
+        $w.Write($b, $p, 20); $w.Write($pieno); $w.Write($pieno); $w.Write([uint16]$l); $w.Write([uint16]32); $w.Write($b, $p + 32, 10); $w.Write($pieno); $w.Write($b, $p + 46, $l)
+        $w.Write([uint16]1); $w.Write([uint16]28)
+        $w.Write([uint64][BitConverter]::ToUInt32($b, $p + 24)); $w.Write([uint64][BitConverter]::ToUInt32($b, $p + 20)); $w.Write([uint64][BitConverter]::ToUInt32($b, $p + 42)); $w.Write([uint32]0)
+        $p += 46 + $l + [BitConverter]::ToUInt16($b, $p + 30)
+    }
+    $fine = [uint64]$m.Position
+    $w.Write([uint32]0x06064b50); $w.Write([uint64]44); $w.Write([uint16]45); $w.Write([uint16]45); $w.Write([uint64]0); $w.Write([uint64]$quante); $w.Write([uint64]$quante); $w.Write($fine - $inizio); $w.Write([uint64]$inizio)
+    $w.Write([uint32]0x07064b50); $w.Write([uint32]0); $w.Write($fine); $w.Write([uint32]1)
+    $w.Write([uint32]0x06054b50); $w.Write([uint32]0); $w.Write([uint16]::MaxValue); $w.Write([uint16]::MaxValue); $w.Write($pieno); $w.Write($pieno); $w.Write([uint16]0)
+    [IO.File]::WriteAllBytes("$download\$nome", $m.ToArray())
+}
 function Json($titolo, $mese) {
     $t = [DateTimeOffset]::new(2024, $mese, 15, 12, 0, 0, [TimeSpan]::Zero).ToUnixTimeSeconds()
     '{"title":"' + $titolo + '","photoTakenTime":{"timestamp":"' + $t + '","formatted":"x"}}'
@@ -142,6 +161,29 @@ try {
     New-Zip 'takeout-20260110T101010Z-001.zip' ([ordered]@{ 'Takeout/Bilder/Bilder von 2024/nuda.jpg' = $nuda; 'Takeout/Bilder/Bilder von 2024/nuda.jpg.supplemental-metadata.json' = $json })
     Invoke-El SideAction; Use-Zip 1; Import-Zip
     Assert-Uguale 'foto completata, di nuovo' (Get-Testo ProgressSaved) 'File salvati ora: 0'
+
+    # --- zip grandi di Google: prima arriva solo la seconda parte, senza le date, poi tutte e due
+    $film = [byte[]](0, 0, 0, 24) + [Text.Encoding]::ASCII.GetBytes('ftypisom resto del video'); $mov = [byte[]](0, 0, 0, 20) + [Text.Encoding]::ASCII.GetBytes('ftypqt  resto')
+    $due = [ordered]@{ "$anno/tardi.jpg" = 'tardi'; "$anno/PXL_1.RAW-01.MP.COVER" = $film }
+    New-Zip 'takeout-20260115T101010Z-002.zip' $due
+    Invoke-El SideAction; Use-Zip 1; Import-Zip
+    Assert-Uguale 'senza la prima parte' "$(Test-Path "$dest\2024\Senza mese\tardi.jpg"), $(Test-Path "$dest\2024\Senza mese\PXL_1.RAW-01.MP.COVER.mp4")" 'True, True'
+    New-Zip 'takeout-20260115T101010Z-001.zip' ([ordered]@{
+        "$anno/tardi.jpg.supplemental-metadata.json" = (Json 'tardi.jpg' 10); "$anno/PXL_1.RAW-01.MP.COVER.jpg.supplemental-metadata.json" = (Json 'PXL_1.RAW-01.MP.COVER.jpg' 10)
+        "$anno/IMG_7_MP" = $mov; "$anno/PXL_2.MP" = $film; "$anno/PXL_2.MP.jpg" = 'foto mossa'; "$anno/PXL_2.MP.jpg.supplemental-metadata.json" = (Json 'PXL_2.MP.jpg' 11)
+        "$anno/grande à.jpg" = 'grande' * 500; "$anno/grande à.jpg.supplemental-metadata.json" = (Json 'grande à.jpg' 12)
+    })
+    Convert-Zip64 'takeout-20260115T101010Z-001.zip'
+    $letto = [IO.Compression.ZipFile]::OpenRead("$download\takeout-20260115T101010Z-001.zip")
+    try { $letto.Entries[0].Open().Dispose(); $net = 'letto' } catch { $net = 'non letto' } finally { $letto.Dispose() }
+    Assert-Uguale 'lo zip riproduce il difetto di .NET' $net 'non letto'
+    Invoke-El SideAction; Use-Zip 2
+    Assert-Uguale 'zip64, conteggi' "$(Get-Testo CountTotal) / $(Get-Testo CountPhotos) / $(Get-Testo CountVideos)" '6 / 3 / 3'
+    Import-Zip
+    Assert-Uguale 'zip64, salvati' (Get-Testo ProgressSaved) 'File salvati ora: 6'
+    Assert-Uguale 'zip64, file' ((Get-ChildItem "$dest\2024\1[012]", "$dest\2024\Senza mese" -File | Where-Object Name -ne 'orfana.png' | ForEach-Object { $_.FullName.Substring($dest.Length + 6) } | Sort-Object) -join '|') '10\PXL_1.RAW-01.MP.COVER.mp4|10\tardi.jpg|11\PXL_2.MP.jpg|11\PXL_2.MP.mp4|12\grande à.jpg|Senza mese\IMG_7_MP.mov'
+    Assert-Uguale 'zip64, contenuto' ([IO.File]::ReadAllText("$dest\2024\12\grande à.jpg") -ceq ('grande' * 500)) 'True'
+    Assert-Uguale 'zip64, zip rimasti' (Get-Zip) ''
 
     # --- zip da conservare
     New-Zip 'takeout-20260202T101010Z-001.zip' ([ordered]@{ "$anno/a.jpg" = 'a'; 'Takeout/Drive/documento.docx' = 'x' })

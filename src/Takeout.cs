@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -31,15 +29,16 @@ namespace MediaOnlineExtractor
 
         sealed class Media
         {
-            public ZipArchiveEntry Voce, Json;
+            public VoceZip Voce, Json;
             public string Cartella, Nome, Tipo;
+            public string Aggiunta = ""; // estensione vera di un file che Google lascia senza
             public bool NomeOriginale; // il JSON è proprio il suo, quindi vale anche il titolo
         }
 
         readonly List<string> zip;
         readonly bool[] daTenere;
         readonly List<Media> media = new List<Media>();
-        readonly Dictionary<string, ZipArchiveEntry> json = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, VoceZip> json = new Dictionary<string, VoceZip>(StringComparer.OrdinalIgnoreCase);
         bool altriServizi, sconosciuti, partiMancanti;
 
         public Takeout(List<string> file)
@@ -92,20 +91,20 @@ namespace MediaOnlineExtractor
 
         // ------------------------------------------------------------ lettura
 
-        List<ZipArchive> Apri()
+        List<ArchivioZip> Apri()
         {
-            var archivi = new List<ZipArchive>();
+            var archivi = new List<ArchivioZip>();
             try
             {
-                var voci = new List<KeyValuePair<int, ZipArchiveEntry>>();
+                var voci = new List<KeyValuePair<int, VoceZip>>();
                 for (int i = 0; i < zip.Count; i++)
                 {
                     string nome = Path.GetFileName(zip[i]);
                     try
                     {
-                        var a = ZipFile.OpenRead(zip[i]);
+                        var a = new ArchivioZip(zip[i]);
                         archivi.Add(a);
-                        foreach (var v in a.Entries) voci.Add(new KeyValuePair<int, ZipArchiveEntry>(i, v));
+                        foreach (var v in a.Voci) voci.Add(new KeyValuePair<int, VoceZip>(i, v));
                     }
                     catch (InvalidDataException) { throw new InvalidDataException(T("Il file ") + nome + T(" è incompleto o danneggiato. Scaricalo di nuovo.")); }
                     catch (FileNotFoundException) { throw new FileNotFoundException(T("Non trovo più il file ") + nome + "."); }
@@ -123,7 +122,7 @@ namespace MediaOnlineExtractor
             catch (Exception) { foreach (var a in archivi) a.Dispose(); throw; }
         }
 
-        void Classifica(ZipArchiveEntry v, int i, HashSet<string> cartelleFoto)
+        void Classifica(VoceZip v, int i, HashSet<string> cartelleFoto)
         {
             var parti = v.FullName.Split('/', '\\');
             string nome = parti[parti.Length - 1];
@@ -136,9 +135,27 @@ namespace MediaOnlineExtractor
             }
             if (!cartelleFoto.Contains(parti[1]) && !RxCartellaFoto.IsMatch(parti[1])) { altriServizi = daTenere[i] = true; return; }
             string cartella = string.Join("/", parti, 0, parti.Length - 1);
-            if (TipiFoto.Contains(tipo) || TipiVideo.Contains(tipo)) media.Add(new Media { Voce = v, Cartella = cartella, Nome = nome, Tipo = tipo });
+            string vero = TipiAccessori.Contains(tipo) || (TipiFoto.Contains(tipo) || TipiVideo.Contains(tipo)) && !tipo.Equals(".mp", StringComparison.OrdinalIgnoreCase) ? null : Riconosci(v);
+            if (vero != null) media.Add(new Media { Voce = v, Cartella = cartella, Nome = nome, Tipo = vero, Aggiunta = vero });
+            else if (TipiFoto.Contains(tipo) || TipiVideo.Contains(tipo)) media.Add(new Media { Voce = v, Cartella = cartella, Nome = nome, Tipo = tipo });
             else if (!TipiAccessori.Contains(tipo)) { sconosciuti = daTenere[i] = true; Errori.Add(T("Tipo di file non riconosciuto: ") + v.FullName); }
             else if (!json.ContainsKey(cartella + "/" + nome)) json.Add(cartella + "/" + nome, v);
+        }
+
+        /// <summary>I video delle foto in movimento arrivano come .MP, .MP.COVER o senza estensione: si guarda il contenuto.</summary>
+        static string Riconosci(VoceZip v)
+        {
+            var b = new byte[12];
+            try
+            {
+                using (var s = v.Open())
+                    for (int n, fatti = 0; fatti < b.Length && (n = s.Read(b, fatti, b.Length - fatti)) > 0; ) fatti += n;
+            }
+            catch (InvalidDataException) { return null; }
+            if (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return ".jpg";
+            if (Encoding.ASCII.GetString(b, 4, 4) != "ftyp") return null;
+            string marca = Encoding.ASCII.GetString(b, 8, 4);
+            return marca == "qt  " ? ".mov" : marca.StartsWith("hei") || marca == "mif1" ? ".heic" : ".mp4";
         }
 
         void CercaPartiMancanti()
@@ -168,17 +185,17 @@ namespace MediaOnlineExtractor
             // la copia modificata non ha un JSON suo: usa quello dell'originale
             var x = RxModificata.Match(m.Nome);
             if (x.Success) m.Json = Json(m.Cartella, x.Groups[1].Value + x.Groups[2].Value + x.Groups[3].Value);
-            // il video di una Live Photo usa quello della foto
+            // il video di una Live Photo o di una foto in movimento usa quello della foto
             if (m.Json != null || !TipiVideo.Contains(m.Tipo)) return;
             string base_ = Path.GetFileNameWithoutExtension(Pulisci(m.Nome));
-            m.Json = new[] { ".HEIC", ".JPG", ".JPEG", ".HEIF", ".PNG" }.Select(t => Json(m.Cartella, base_ + t)).FirstOrDefault(j => j != null);
+            m.Json = new[] { ".HEIC", ".JPG", ".JPEG", ".HEIF", ".PNG" }.SelectMany(t => new[] { m.Nome + t, base_ + t }).Select(n => Json(m.Cartella, n)).FirstOrDefault(j => j != null);
         }
 
-        ZipArchiveEntry Json(string cartella, string nome)
+        VoceZip Json(string cartella, string nome)
         {
             foreach (var n in NomiJson(nome))
             {
-                ZipArchiveEntry v;
+                VoceZip v;
                 if (json.TryGetValue(cartella + "/" + n + ".json", out v)) return v;
             }
             return null;
@@ -257,20 +274,22 @@ namespace MediaOnlineExtractor
             var dati = LeggiJson(m);
             string nome = Pulisci(m.Nome);
             if (m.NomeOriginale && dati.Titolo != null && string.Equals(Path.GetExtension(Pulisci(dati.Titolo)), Path.GetExtension(nome), StringComparison.OrdinalIgnoreCase)) nome = Pulisci(dati.Titolo);
+            nome += m.Aggiunta;
             FileCorrente = nome;
 
-            uint crc = Crc(m.Voce);
-            string chiave = crc.ToString("x8") + "|" + m.Voce.Length + "|" + m.Nome;
+            string chiave = m.Voce.Crc.ToString("x8") + "|" + m.Voce.Length + "|" + m.Nome;
             // senza JSON basta che la stessa foto sia già nella destinazione, in qualunque mese
             if (GiaImportata(chiave, dati.Scatto == null ? null : Cartella(m, destinazione, dati.Scatto), destinazione)) return;
 
             string parziale = NuovoParziale(destinazione);
             try
             {
-                Estrai(m.Voce, parziale, crc);
+                Estrai(m.Voce, parziale);
                 DateTime? data = dati.Scatto ?? Metadati.Data(parziale, m.Tipo);
                 if (completa && Metadati.Jpeg(nome)) Metadati.Completa(parziale, data, dati.Latitudine, dati.Longitudine, dati.Altitudine, dati.Descrizione);
+                string vecchia = dati.Scatto == null ? null : SenzaMese(chiave, destinazione);
                 Deposita(parziale, nome, data, Cartella(m, destinazione, data), chiave);
+                if (vecchia != null) File.Delete(vecchia); // importata prima che arrivasse la parte con la sua data: ora è al posto giusto
             }
             finally { File.Delete(parziale); }
         }
@@ -282,16 +301,7 @@ namespace MediaOnlineExtractor
             return anno.Success ? Path.Combine(destinazione, anno.Groups[1].Value, T("Senza mese")) : Path.Combine(destinazione, T("Senza data"));
         }
 
-        // .NET Framework legge l'impronta dallo zip ma non la controlla e non la mostra
-        static readonly FieldInfo CampoCrc = typeof(ZipArchiveEntry).GetField("_crc32", BindingFlags.Instance | BindingFlags.NonPublic);
-
-        static uint Crc(ZipArchiveEntry v)
-        {
-            if (CampoCrc == null) throw new NotSupportedException("CRC");
-            return (uint)CampoCrc.GetValue(v);
-        }
-
-        void Estrai(ZipArchiveEntry v, string file, uint atteso)
+        void Estrai(VoceZip v, string file)
         {
             uint crc = 0;
             using (var da = v.Open())
@@ -307,7 +317,7 @@ namespace MediaOnlineExtractor
                     crc = RtlComputeCrc32(crc, b, n);
                     a.Write(b, 0, n);
                 }
-                if (a.Length != v.Length || crc != atteso) throw new InvalidDataException(T("il file nello zip è danneggiato"));
+                if (a.Length != v.Length || crc != v.Crc) throw new InvalidDataException(T("il file nello zip è danneggiato"));
             }
         }
         [DllImport("ntdll.dll")] static extern uint RtlComputeCrc32(uint parziale, byte[] dati, int lungo);
