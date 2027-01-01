@@ -255,7 +255,7 @@ try {
     Wait-Per { Test-Path "$dest\2024\Senza mese\aprile.jpg" } 30
     Wait-Per { (Get-Zip) -eq '' }
     'ok: importata da sola'
-    Assert-Uguale 'solo foto e video' @(Get-ChildItem $dest -Recurse -File | Where-Object { $_.Extension -notin '.jpg', '.png', '.heic', '.mp4' }).Count '0'
+    Assert-Uguale 'solo foto e video' @(Get-ChildItem $dest -Recurse -File | Where-Object { $_.Extension -notin '.jpg', '.png', '.heic', '.mp4', '.mov' }).Count '0'
 }
 catch { Save-Foto 'g-errore'; throw }
 finally { Stop-Prova }
