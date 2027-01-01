@@ -176,7 +176,7 @@
                 <Ellipse DockPanel.Dock="Right" Width="9" Height="9" Margin="6,2,0,0" Fill="#C25A00" Visibility="{Binding Pallino}" ToolTip="Serve il tuo intervento"/>
                 <TextBlock Text="{Binding Nome}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="13" Foreground="#1F2933"/>
               </DockPanel>
-              <TextBlock Text="{Binding Riga}" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,2,0,5" Foreground="#5B6672"/>
+              <TextBlock Text="{Binding RigaElenco}" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,2,0,5" Foreground="#5B6672"/>
               <ProgressBar Height="4" Maximum="100" Value="{Binding Percento, Mode=OneWay}" Visibility="{Binding BarraVisibile}" Foreground="#0F766E" Background="#DDE2E7" BorderThickness="0"/>
             </StackPanel>
           </DataTemplate>

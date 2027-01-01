@@ -146,7 +146,7 @@ namespace MediaOnlineExtractor
 
         public string Nome { get { return Email.Trim().Length == 0 ? "Nuovo account" : Email.Trim(); } }
 
-        public string Riga { get { return (Email.Trim().Length == 0 ? "" : Google ? "Google · " : "iCloud · ") + Riassunto; } }
+        public string RigaElenco { get { return (Email.Trim().Length == 0 ? "" : Google ? "Google · " : "iCloud · ") + Riassunto; } }
 
         public string Riassunto
         {

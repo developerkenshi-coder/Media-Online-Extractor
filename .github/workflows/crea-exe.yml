@@ -7,45 +7,63 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+defaults:
+  run:
+    shell: powershell
 
 jobs:
+  # ogni prova guida la finestra vera, quindi ha un PC tutto suo
+  prove:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: ricorda, comando: './test/prova-ricorda.ps1 C:\prove' }
+          - { nome: takeout, comando: './test/prova-takeout.ps1 C:\prove' }
+          - { nome: flusso, comando: './test/prova-flusso.ps1 C:\prove' }
+          - { nome: scenari, comando: 'foreach ($s in "adp", "falliti", "pieno", "caduta", "ogniora") { "--- $s"; ./test/prova-flusso.ps1 C:\prove $s }' }
+          - { nome: multi, comando: './test/prova-multi.ps1 C:\prove' }
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./crea-exe.ps1 -Prova
+      - name: Prova ${{ matrix.nome }}
+        run: ${{ matrix.comando }}
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: schermate-${{ matrix.nome }}
+          path: C:\prove\foto*
+
   exe:
     runs-on: windows-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: powershell
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - name: Crea l'exe
         run: ./crea-exe.ps1
-      - name: Crea la versione di prova
-        run: ./crea-exe.ps1 -Prova
-      - name: Prova account ricordati e background
-        run: ./test/prova-ricorda.ps1 C:\prove
-      - name: Prova Google Foto
-        run: ./test/prova-takeout.ps1 C:\prove
-      - name: Prova iCloud
-        run: |
-          ./test/prova-flusso.ps1 C:\prove
-          foreach ($s in 'adp', 'falliti', 'pieno', 'caduta', 'ogniora') { "--- $s"; ./test/prova-flusso.ps1 C:\prove $s }
-      - name: Prova più account insieme
-        run: ./test/prova-multi.ps1 C:\prove
       - name: Prova l'exe vero, senza rete
         run: ./test/prova-exe-vero.ps1 "uscita\Media Online Extractor.exe"
-      - uses: actions/upload-artifact@v5
-        if: always()
-        with:
-          name: schermate
-          path: C:\prove\foto*
       - uses: actions/upload-artifact@v5
         with:
           name: Media Online Extractor
           path: uscita/Media Online Extractor.exe
           if-no-files-found: error
+
+  pubblica:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [prove, exe]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: Media Online Extractor
       - name: Pubblica nelle Releases
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME "uscita/Media Online Extractor.exe" --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME "Media Online Extractor.exe" --repo $env:GITHUB_REPOSITORY --generate-notes
