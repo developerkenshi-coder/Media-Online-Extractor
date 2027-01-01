@@ -284,9 +284,22 @@ namespace MediaOnlineExtractor
             string parziale = NuovoParziale(destinazione);
             try
             {
-                Estrai(m.Voce, parziale);
-                DateTime? data = dati.Scatto ?? Metadati.Data(parziale, m.Tipo);
-                if (completa && Metadati.Jpeg(nome)) Metadati.Completa(parziale, data, dati.Latitudine, dati.Longitudine, dati.Altitudine, dati.Descrizione);
+                DateTime? data = dati.Scatto;
+                // shortcut: un JPEG oltre 256 MB resta senza i dati aggiunti; se servirà, completarlo su disco
+                if (completa && Metadati.Jpeg(nome) && m.Voce.Length <= 1 << 28)
+                {
+                    // in memoria: completato su disco, verrebbe scritto due volte
+                    var foto = new MemoryStream((int)m.Voce.Length);
+                    Estrai(m.Voce, foto);
+                    data = data ?? Metadati.Data(foto, m.Tipo);
+                    foto = Metadati.Completa(foto, data, dati.Latitudine, dati.Longitudine, dati.Altitudine, dati.Descrizione);
+                    using (var a = Crea(parziale, foto.Length)) foto.WriteTo(a);
+                }
+                else
+                {
+                    using (var a = Crea(parziale, m.Voce.Length)) Estrai(m.Voce, a);
+                    data = data ?? Metadati.Data(parziale, m.Tipo);
+                }
                 string vecchia = dati.Scatto == null ? null : SenzaMese(chiave, destinazione);
                 Deposita(parziale, nome, data, Cartella(m, destinazione, data), chiave);
                 if (vecchia != null) File.Delete(vecchia); // importata prima che arrivasse la parte con la sua data: ora è al posto giusto
@@ -301,11 +314,18 @@ namespace MediaOnlineExtractor
             return anno.Success ? Path.Combine(destinazione, anno.Groups[1].Value, T("Senza mese")) : Path.Combine(destinazione, T("Senza data"));
         }
 
-        void Estrai(VoceZip v, string file)
+        /// <summary>Lo spazio si prenota subito: il file resta in un pezzo solo e il disco pieno si scopre prima.</summary>
+        static FileStream Crea(string file, long lungo)
+        {
+            var a = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None);
+            try { a.SetLength(lungo); return a; }
+            catch (Exception) { a.Dispose(); throw; }
+        }
+
+        void Estrai(VoceZip v, Stream a)
         {
             uint crc = 0;
             using (var da = v.Open())
-            using (var a = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 var b = new byte[1 << 17];
                 int n;
@@ -317,7 +337,7 @@ namespace MediaOnlineExtractor
                     crc = RtlComputeCrc32(crc, b, n);
                     a.Write(b, 0, n);
                 }
-                if (a.Length != v.Length || crc != v.Crc) throw new InvalidDataException(T("il file nello zip è danneggiato"));
+                if (a.Position != v.Length || crc != v.Crc) throw new InvalidDataException(T("il file nello zip è danneggiato"));
             }
         }
         [DllImport("ntdll.dll")] static extern uint RtlComputeCrc32(uint parziale, byte[] dati, int lungo);

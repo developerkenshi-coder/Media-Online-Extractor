@@ -27,17 +27,21 @@ namespace MediaOnlineExtractor
         /// <summary>Data dello scatto scritta nel file, in UTC; null se non c'è.</summary>
         public static DateTime? Data(string file, string tipo)
         {
+            try { using (var f = File.OpenRead(file)) return Data(f, tipo); }
+            catch (Exception) { return null; }
+        }
+
+        public static DateTime? Data(Stream f, string tipo)
+        {
             try
             {
-                using (var f = File.OpenRead(file))
-                {
-                    if (".mp4.mov.m4v.3gp.3g2.mp.".Contains(tipo.ToLowerInvariant() + ".")) return DataVideo(f);
-                    var b = new byte[(int)Math.Min(f.Length, 1 << 20)];
-                    Leggi(f, b, b.Length);
-                    // JPEG, HEIC e AVIF contengono "Exif" e poi un blocco TIFF; i RAW più comuni sono TIFF dal primo byte
-                    int inizio = Tiff.Valido(b, 0) ? 0 : Cerca(b);
-                    return inizio < 0 ? null : new Tiff(b.Skip(inizio).ToArray()).Scatto();
-                }
+                f.Position = 0;
+                if (".mp4.mov.m4v.3gp.3g2.mp.".Contains(tipo.ToLowerInvariant() + ".")) return DataVideo(f);
+                var b = new byte[(int)Math.Min(f.Length, 1 << 20)];
+                Leggi(f, b, b.Length);
+                // JPEG, HEIC e AVIF contengono "Exif" e poi un blocco TIFF; i RAW più comuni sono TIFF dal primo byte
+                int inizio = Tiff.Valido(b, 0) ? 0 : Cerca(b);
+                return inizio < 0 ? null : new Tiff(b.Skip(inizio).ToArray()).Scatto();
             }
             catch (Exception) { return null; } // file rovinato o formato non previsto: resta senza data
         }
@@ -50,7 +54,7 @@ namespace MediaOnlineExtractor
         }
 
         /// <summary>Scorre i blocchi del file fino a moov/mvhd, che contiene i secondi dal 1904.</summary>
-        static DateTime? DataVideo(FileStream f)
+        static DateTime? DataVideo(Stream f)
         {
             long fine = f.Length;
             var t = new byte[16];
@@ -116,45 +120,36 @@ namespace MediaOnlineExtractor
             }
         }
 
-        /// <summary>Aggiunge al JPEG i dati che mancano. Se il file è anomalo lo lascia com'è.</summary>
-        public static void Completa(string file, DateTime? scatto, double? latitudine, double? longitudine, double? altitudine, string descrizione)
+        /// <summary>Il JPEG con i dati che mancavano. Se non ne mancano o il file è anomalo, è quello ricevuto.</summary>
+        public static MemoryStream Completa(MemoryStream da, DateTime? scatto, double? latitudine, double? longitudine, double? altitudine, string descrizione)
         {
-            string nuovo = file + "2";
             try
             {
-                using (var da = File.OpenRead(file))
+                int inizio, lungo;
+                if (Scorri(da, out inizio, out lungo) < 0) return da;
+                byte[] vecchio = null;
+                if (inizio >= 0)
                 {
-                    int inizio, lungo;
-                    if (Scorri(da, out inizio, out lungo) < 0) return;
-                    byte[] vecchio = null;
-                    if (inizio >= 0)
-                    {
-                        vecchio = new byte[lungo - 10];
-                        da.Position = inizio + 10;
-                        Leggi(da, vecchio, vecchio.Length);
-                        if (!Tiff.Valido(vecchio, 0)) return;
-                    }
-                    byte[] tiff = new Tiff(vecchio ?? new byte[] { (byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0 })
-                        .Completa(scatto, latitudine, longitudine, altitudine, descrizione);
-                    if (tiff == null || tiff.Length + 8 > 65535) return; // niente da aggiungere, o non ci sta in un segmento
-                    using (var a = File.Create(nuovo))
-                    {
-                        long taglio = inizio < 0 ? 2 : inizio;
-                        Copia(da, a, 0, taglio);
-                        int l = tiff.Length + 8;
-                        a.Write(new byte[] { 0xFF, 0xE1, (byte)(l >> 8), (byte)l }, 0, 4);
-                        a.Write(Firma, 0, 6);
-                        a.Write(tiff, 0, tiff.Length);
-                        Copia(da, a, inizio < 0 ? 2 : inizio + lungo, da.Length);
-                    }
+                    vecchio = new byte[lungo - 10];
+                    da.Position = inizio + 10;
+                    Leggi(da, vecchio, vecchio.Length);
+                    if (!Tiff.Valido(vecchio, 0)) return da;
                 }
-                File.Delete(file);
-                File.Move(nuovo, file);
+                byte[] tiff = new Tiff(vecchio ?? new byte[] { (byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0 })
+                    .Completa(scatto, latitudine, longitudine, altitudine, descrizione);
+                if (tiff == null || tiff.Length + 8 > 65535) return da; // niente da aggiungere, o non ci sta in un segmento
+                int l = tiff.Length + 8;
+                var a = new MemoryStream((int)da.Length + l + 2);
+                Copia(da, a, 0, inizio < 0 ? 2 : inizio);
+                a.Write(new byte[] { 0xFF, 0xE1, (byte)(l >> 8), (byte)l }, 0, 4);
+                a.Write(Firma, 0, 6);
+                a.Write(tiff, 0, tiff.Length);
+                Copia(da, a, inizio < 0 ? 2 : inizio + lungo, da.Length);
+                return a;
             }
-            catch (InvalidDataException) { } // EXIF rovinato: la foto resta quella originale
-            catch (EndOfStreamException) { }
-            catch (OverflowException) { }
-            finally { File.Delete(nuovo); }
+            catch (InvalidDataException) { return da; } // EXIF rovinato: la foto resta quella originale
+            catch (EndOfStreamException) { return da; }
+            catch (OverflowException) { return da; }
         }
 
         static void Copia(Stream da, Stream a, long inizio, long fine)
