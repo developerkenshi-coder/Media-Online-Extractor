@@ -61,10 +61,10 @@ Usalo solo con il tuo account o con il consenso di chi ne è titolare.
 ## Password e privacy
 
 - L'accesso a Google avviene solo nel browser: il programma non chiede e non vede la password.
-- La password iCloud va solo ad Apple, tramite icloudpd. Non viene salvata e non compare sulla riga di comando.
-- Ogni motore è raggiungibile solo dal computer stesso (`127.0.0.N:8080`). Quell'indirizzo non è protetto da password: non usare il programma su un PC dove lavorano contemporaneamente persone di cui non ti fidi.
-- I dati del programma stanno in `%LOCALAPPDATA%\Media Online Extractor`. La sessione Apple viene cancellata quando esci dall'account o chiudi il programma.
-- Con "Ricorda questo account" la sessione resta, cifrata per il tuo utente Windows, in `accountN.dat`; email, cartella e opzioni stanno in `account.json`. Mentre il programma è aperto la sessione è in chiaro, perché icloudpd la deve leggere. I programmi avviati dal tuo utente possono comunque decifrarla: non attivarlo su un PC condiviso. Quando Apple la fa scadere, il programma richiede la password.
+- La password iCloud va solo ad Apple, tramite icloudpd. Non viene salvata, non compare sulla riga di comando e il programma la dimentica appena l'accesso è riuscito.
+- Ogni motore è raggiungibile solo dal computer stesso (`127.0.0.N:8080`). La password parte solo dopo aver controllato che a rispondere sia proprio il motore. Quell'indirizzo però non è protetto da password: non usare il programma su un PC dove lavorano contemporaneamente persone di cui non ti fidi.
+- I dati del programma stanno in `%LOCALAPPDATA%\Media Online Extractor`, riservata al tuo utente Windows. Lì viene estratto anche icloudpd, controllato con la sua impronta a ogni avvio e cancellato alla chiusura. La sessione Apple viene cancellata quando esci dall'account o chiudi il programma.
+- Con "Ricorda questo account" la sessione resta, cifrata per il tuo utente Windows, in `accountN.dat`; email, cartella e opzioni stanno in `account.json`. La sessione è in chiaro solo mentre icloudpd lavora, anche tra un controllo periodico e l'altro, perché la deve leggere. I programmi avviati dal tuo utente possono comunque decifrarla: non attivarlo su un PC condiviso. Quando Apple la fa scadere, il programma richiede la password.
 - `registro.txt` contiene i messaggi dei download, con i nomi dei file; `importati.txt` l'elenco delle foto di Google già importate. Si possono cancellare.
 - Per riconoscere un indirizzo aziendale il programma chiede al DNS chi gestisce la posta del dominio: parte solo il dominio, mai l'indirizzo.
 - All'avvio, e poi una volta al giorno, chiede a GitHub qual è l'ultima versione. Non invia altro e non scarica nulla da solo.
@@ -92,6 +92,7 @@ powershell -ExecutionPolicy Bypass -File test\prova-multi.ps1 C:\prove
 powershell -ExecutionPolicy Bypass -File test\prova-ricorda.ps1 C:\prove
 powershell -ExecutionPolicy Bypass -File test\prova-takeout.ps1 C:\prove
 powershell -ExecutionPolicy Bypass -File test\prova-opzioni.ps1 C:\prove
+powershell -ExecutionPolicy Bypass -File test\prova-sicurezza.ps1 C:\prove
 powershell -ExecutionPolicy Bypass -File test\prova-testi.ps1
 ```
 

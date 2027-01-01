@@ -127,7 +127,8 @@ namespace MediaOnlineExtractor
             catch (Exception) { return false; } // resta la cartella in chiaro: meglio che perdere l'accesso
         }
 
-        public static void Decifra(string cartella)
+        /// <summary>False se il file manca, è rovinato o è di un altro utente: si accede di nuovo.</summary>
+        public static bool Decifra(string cartella)
         {
             try
             {
@@ -137,8 +138,9 @@ namespace MediaOnlineExtractor
                     foreach (var v in z.Entries)
                         using (var da = v.Open())
                         using (var a = File.Create(Path.Combine(cartella, Path.GetFileName(v.FullName)))) da.CopyTo(a);
+                return true;
             }
-            catch (Exception) { } // manca o non è di questo utente: si accede di nuovo
+            catch (Exception) { return false; }
         }
     }
 }

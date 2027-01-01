@@ -27,6 +27,7 @@ jobs:
           - { nome: flusso, comando: './test/prova-flusso.ps1 C:\prove' }
           - { nome: scenari, comando: 'foreach ($s in "adp", "adpscade", "falliti", "pieno", "caduta", "ogniora") { "--- $s"; ./test/prova-flusso.ps1 C:\prove $s }' }
           - { nome: opzioni, comando: './test/prova-opzioni.ps1 C:\prove' }
+          - { nome: sicurezza, comando: './test/prova-sicurezza.ps1 C:\prove' }
           - { nome: multi, comando: './test/prova-multi.ps1 C:\prove' }
     steps:
       - uses: actions/checkout@v5

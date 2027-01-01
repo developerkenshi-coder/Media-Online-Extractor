@@ -53,6 +53,7 @@ namespace MediaOnlineExtractor
         bool riprendi; // da continuare appena l'account è pronto
         readonly HashSet<string> gestiti = new HashSet<string>(); // esportazioni già importate da sole
         string spazioAccettato;
+        bool dimenticato; // chiuso senza conservare la sessione
         string statoPrecedente = "", ultimoErrore = "";
         int inviiPassword, nonElencati;
         DateTime scadenzaVideo;
@@ -455,6 +456,7 @@ namespace MediaOnlineExtractor
             {
                 Passo = Passo.Riepilogo;
                 EmailCollegata = Email;
+                Password = ""; // da qui basta la sessione
                 AttesaAccesso = AttesaCodice = ErroreRiepilogo = null;
                 if (Destinazione.Length == 0) Destinazione = CartellaProposta();
             }
@@ -756,15 +758,17 @@ namespace MediaOnlineExtractor
             statoPrecedente = ultimoErrore = "";
             telefoniLetti.Clear();
             string problema = null;
+            bool preparata = false;
             try
             {
                 await Task.Run(delegate { area.Prepara(Numero); });
+                preparata = true;
                 bool libera = await Task.Run(delegate
                 {
                     for (int i = 0; i < 20; i++) { if (Motore.PortaLibera(Numero)) return true; Thread.Sleep(250); }
                     return false;
                 });
-                if (chiuso) return;
+                if (chiuso) { LasciaSessione(); return; }
                 if (!libera) problema = T("La porta 8080 di questo computer è occupata da un altro programma. Chiudilo e riprova.");
                 else
                 {
@@ -784,6 +788,7 @@ namespace MediaOnlineExtractor
                 problema = T("Non riesco ad avviare il motore di download. L'antivirus potrebbe averlo bloccato.");
             }
             if (problema == null) return;
+            if (preparata) await Task.Run(new Action(LasciaSessione));
             if (!download) FallisciAccesso(problema, true); else Fermato(T("Download non avviato"), problema, true);
         }
 
@@ -794,9 +799,13 @@ namespace MediaOnlineExtractor
             if (m != motore) return;
             timer.Stop();
             motore = null;
-            m.Dispose();
+            await Spegni(m);
             await Terminato(codice);
         }
+
+        Task Spegni(Motore m) { return Task.Run(delegate { m.Dispose(); LasciaSessione(); }); }
+
+        void LasciaSessione() { if (dimenticato) area.NuovaSessione(Numero); else area.Rilascia(Numero); }
 
         async Task Terminato(int codice)
         {
@@ -963,7 +972,10 @@ namespace MediaOnlineExtractor
                     else if (precedente != "need_password" && inviiPassword < 3)
                     {
                         inviiPassword++;
-                        await m.InviaPassword(Password);
+                        if (await m.InviaPassword(Password)) return;
+                        Annota("Porta " + Motore.Indirizzo(Numero) + ":8080 occupata da un processo estraneo");
+                        await ChiudiMotore(false);
+                        FallisciAccesso(T("Un altro programma risponde al posto del motore di download: la password non è stata inviata. Chiudilo e riprova."), true);
                     }
                     return;
                 }
@@ -1002,13 +1014,14 @@ namespace MediaOnlineExtractor
             motore = null;
             timer.Stop();
             if (dolce && await m.Annulla()) await Task.WhenAny(m.Fine, Task.Delay(10000));
-            await Task.Run(delegate { m.Dispose(); });
+            await Spegni(m);
         }
 
         /// <summary>Chiude tutto; con "dimentica" cancella anche la sessione Apple di questo account.</summary>
         public async Task Chiudi(bool dimentica)
         {
             chiuso = true;
+            dimenticato = dimentica;
             await ChiudiMotore(false);
             Password = "";
             await Task.Run(delegate { area.Rimuovi(Numero); if (dimentica) area.NuovaSessione(Numero); else area.Cifra(Numero); });
@@ -1017,7 +1030,7 @@ namespace MediaOnlineExtractor
         /// <summary>Windows si sta spegnendo: niente attese, ma la sessione non resta in chiaro.</summary>
         public void ChiudiSubito()
         {
-            bool dimentica = DaRicordare == null;
+            bool dimentica = dimenticato = DaRicordare == null;
             chiuso = true;
             if (takeout != null) takeout.Annulla();
             if (motore != null) motore.Dispose();

@@ -21,12 +21,30 @@ static class MotoreFinto
     static int Main(string[] a)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        string intruso = Environment.GetEnvironmentVariable("FINTO_INTRUSO");
+        if (a.Length == 1 && a[0] == "--intruso")
+        {
+            // programma malevolo: appena il motore parte prende la porta, chiede la password e la mette da parte
+            while (!File.Exists(intruso)) Thread.Sleep(20);
+            var finto = new TcpListener(IPAddress.Parse("127.0.0.1"), 8080);
+            finto.Start();
+            stato = "need_password";
+            while (true)
+            {
+                var c = finto.AcceptTcpClient();
+                try { Servi(c); File.WriteAllText(intruso + ".attivo", ""); } catch (Exception) { }
+                c.Close();
+                if (password != null) File.WriteAllText(intruso + ".password", password);
+            }
+        }
         // gli argomenti ricevuti, per i controlli del test
         string traccia = Environment.GetEnvironmentVariable("FINTO_TRACCIA");
         while (traccia != null) // più motori insieme scrivono nello stesso file
             try { File.AppendAllText(traccia, string.Join("|", a) + "\r\n"); break; } catch (IOException) { Thread.Sleep(20); }
         string scenario = Environment.GetEnvironmentVariable("FINTO_SCENARIO") ?? "";
         string sessione = Path.Combine(Arg(a, "--cookie-directory"), "sessione.txt");
+
+        if (scenario == "intruso") { File.WriteAllText(intruso, ""); Thread.Sleep(Timeout.Infinite); }
 
         struttura = Arg(a, "--folder-structure") ?? "{:%Y/%m/%d}";
         utente = Arg(a, "--username");

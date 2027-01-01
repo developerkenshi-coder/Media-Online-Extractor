@@ -7,6 +7,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -175,9 +178,70 @@ namespace MediaOnlineExtractor
             });
         }
 
+        /// <summary>
+        /// Un altro programma potrebbe aver occupato la porta al posto del motore: la password parte solo
+        /// se dall'altro capo di questa stessa connessione c'è il motore. False se non è lui.
+        /// </summary>
         public Task<bool> InviaPassword(string password)
         {
-            return Post("/password", "password=" + Uri.EscapeDataString(password));
+            return Task.Run(delegate
+            {
+                try
+                {
+                    using (var c = new TcpClient(AddressFamily.InterNetwork))
+                    {
+                        c.SendTimeout = c.ReceiveTimeout = 5000;
+                        var motore = new IPEndPoint(IPAddress.Parse(radice.Split(':', '/')[3]), Porta);
+                        c.Connect(motore);
+                        if (!DelMotore(motore, (IPEndPoint)c.Client.LocalEndPoint)) return false;
+                        string corpo = "password=" + Uri.EscapeDataString(password);
+                        var b = Encoding.ASCII.GetBytes("POST /password HTTP/1.1\r\nHost: " + motore + "\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: " + corpo.Length + "\r\nConnection: close\r\n\r\n" + corpo);
+                        var s = c.GetStream();
+                        s.Write(b, 0, b.Length);
+                        s.ReadByte(); // la risposta vuol dire che l'ha letta
+                    }
+                }
+                catch (SocketException) { } // il motore è uscito: se ne occupa Fine
+                catch (IOException) { }
+                return true;
+            });
+        }
+
+        bool DelMotore(IPEndPoint server, IPEndPoint client)
+        {
+            uint a = BitConverter.ToUInt32(server.Address.GetAddressBytes(), 0), da = BitConverter.ToUInt32(client.Address.GetAddressBytes(), 0);
+            for (int giro = 0; giro < 20; giro++)
+            {
+                int lungo = 0;
+                GetExtendedTcpTable(IntPtr.Zero, ref lungo, false, 2, 4, 0); // IPv4, connessioni con il loro processo
+                lungo += 4096; // la tabella può crescere tra le due chiamate
+                IntPtr t = Marshal.AllocHGlobal(lungo);
+                try
+                {
+                    if (GetExtendedTcpTable(t, ref lungo, false, 2, 4, 0) == 0)
+                        for (int i = 0, n = Marshal.ReadInt32(t); i < n; i++)
+                        {
+                            int r = 4 + 24 * i; // stato, indirizzo e porta locali, indirizzo e porta remoti, processo
+                            if ((uint)Marshal.ReadInt32(t, r + 4) != a || PortaDi(t, r + 8) != server.Port || (uint)Marshal.ReadInt32(t, r + 12) != da || PortaDi(t, r + 16) != client.Port) continue;
+                            int processo = Marshal.ReadInt32(t, r + 20);
+                            if (processo != 0) return NelJob(processo);
+                        }
+                }
+                finally { Marshal.FreeHGlobal(t); }
+                Thread.Sleep(50);
+            }
+            return false;
+        }
+
+        static int PortaDi(IntPtr t, int dove) { return Marshal.ReadByte(t, dove) << 8 | Marshal.ReadByte(t, dove + 1); }
+
+        bool NelJob(int processo)
+        {
+            IntPtr h = OpenProcess(0x1000, false, processo); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero) return false;
+            bool dentro;
+            try { return IsProcessInJob(h, job, out dentro) && dentro; }
+            finally { CloseHandle(h); }
         }
 
         public Task<bool> Annulla() { return Post("/cancel", ""); }
@@ -291,11 +355,15 @@ namespace MediaOnlineExtractor
         [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr h, IntPtr p);
         [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr h, uint c);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint accesso, bool eredita, int processo);
+        [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr processo, IntPtr job, out bool dentro);
+        [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(IntPtr tabella, ref int lungo, bool ordina, int famiglia, int tipo, uint riservato);
     }
 
     /// <summary>
-    /// Cartella temporanea con il motore (uno per tutti), cancellata alla chiusura, e cartella dei dati
-    /// con la sessione Apple di ogni account: alla chiusura restano solo quelle degli account ricordati, cifrate.
+    /// Cartella del motore (uno per tutti), cancellata alla chiusura, e sessione Apple di ogni account, in una
+    /// cartella riservata a questo utente. La sessione è in chiaro solo mentre un motore la usa: se c'è il file
+    /// cifrato vale quello, altrimenti la cartella. Alla chiusura restano solo quelle degli account ricordati.
     /// </summary>
     public sealed class AreaTemporanea
     {
@@ -307,65 +375,111 @@ namespace MediaOnlineExtractor
         const string NomeDati = "Media Online Extractor";
 #endif
         public static readonly string Dati = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NomeDati);
-        readonly object estrazione = new object();
+        readonly object blocco = new object();
+        readonly Dictionary<int, int> usi = new Dictionary<int, int>(); // motori che stanno usando ogni sessione
+        FileStream guardia; // tenuto aperto: finché c'è, nessuno può cambiare o sostituire il motore
         public readonly string Radice, Exe;
 
         public AreaTemporanea()
         {
-            string tmp = Path.GetTempPath();
-            // resti di una chiusura brusca (il programma è unico, quindi non sono in uso)
-            foreach (var d in Directory.GetDirectories(tmp, Prefisso + "*")) Cancella(d);
-            Radice = Path.Combine(tmp, Prefisso + Guid.NewGuid().ToString("N"));
+            Riserva(Dati);
+            // resti di una chiusura brusca (il programma è unico, quindi non sono in uso), anche dove li lasciavano le versioni precedenti
+            foreach (var d in Directory.GetDirectories(Dati, "motore-*").Concat(Directory.GetDirectories(Path.GetTempPath(), Prefisso + "*"))) Cancella(d);
+            Radice = Path.Combine(Dati, "motore-" + Guid.NewGuid().ToString("N"));
             Exe = Path.Combine(Radice, "icloudpd.exe");
             Directory.CreateDirectory(Radice);
+        }
+
+        /// <summary>Cartella accessibile solo a questo utente, a Windows e agli amministratori.</summary>
+        static void Riserva(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            var regole = new DirectorySecurity();
+            regole.SetAccessRuleProtection(true, false);
+            foreach (var chi in new[] { WindowsIdentity.GetCurrent().User, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null) })
+                regole.AddAccessRule(new FileSystemAccessRule(chi, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            try { Directory.SetAccessControl(dir, regole); }
+            catch (UnauthorizedAccessException) { } // restano i permessi di Windows, che già escludono gli altri utenti
+            catch (IOException) { }
         }
 
         public string Cartella(int numero) { return Path.Combine(Radice, "account" + numero); }
         public string Sessione(int numero) { return Path.Combine(Dati, "account" + numero); }
         public string Temp(int numero) { return Path.Combine(Cartella(numero), "tmp"); }
 
-        /// <summary>Crea le cartelle dell'account ed estrae il motore la prima volta.</summary>
+        string Cifrata(int numero) { return Sessione(numero) + ".dat"; }
+
+        /// <summary>Apre la sessione dell'account e controlla il motore, estratto la prima volta. Ogni chiamata riuscita vuole poi Rilascia.</summary>
         public void Prepara(int numero)
         {
-            Directory.CreateDirectory(Sessione(numero));
-            Directory.CreateDirectory(Temp(numero));
-            lock (estrazione)
+            lock (blocco)
             {
-                if (File.Exists(Exe)) return;
-                string parziale = Exe + ".part";
-                using (var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("motore.exe"))
-                using (var f = File.Create(parziale)) r.CopyTo(f);
-                File.Move(parziale, Exe);
+                Directory.CreateDirectory(Temp(numero));
+                if (guardia == null)
+                {
+                    using (var r = Motore()) using (var f = File.Create(Exe)) r.CopyTo(f);
+                    guardia = new FileStream(Exe, FileMode.Open, FileAccess.Read, FileShare.Read);
+                }
+                guardia.Position = 0;
+                using (var r = Motore())
+                    if (!Impronta(guardia).SequenceEqual(Impronta(r))) throw new InvalidDataException("icloudpd.exe");
+
+                int n;
+                usi.TryGetValue(numero, out n);
+                if (n == 0 && File.Exists(Cifrata(numero)))
+                {
+                    Cancella(Sessione(numero));
+                    if (Memoria.Decifra(Sessione(numero))) File.Delete(Cifrata(numero));
+                }
+                Directory.CreateDirectory(Sessione(numero));
+                usi[numero] = n + 1;
             }
+        }
+
+        static Stream Motore() { return Assembly.GetExecutingAssembly().GetManifestResourceStream("motore.exe"); }
+        static byte[] Impronta(Stream s) { using (var h = new SHA256CryptoServiceProvider()) return h.ComputeHash(s); }
+
+        /// <summary>Un motore si è fermato: se era l'ultimo dell'account, la sessione torna cifrata.</summary>
+        public void Rilascia(int numero)
+        {
+            lock (blocco) if (--usi[numero] == 0) Cifra(numero);
         }
 
         public void NuovaSessione(int numero)
         {
-            Cancella(Sessione(numero));
-            if (File.Exists(Sessione(numero) + ".dat")) File.Delete(Sessione(numero) + ".dat");
+            lock (blocco)
+            {
+                Cancella(Sessione(numero));
+                File.Delete(Cifrata(numero));
+            }
         }
 
         public void Rimuovi(int numero) { Cancella(Cartella(numero)); }
 
-        /// <summary>Apre le sessioni degli account ricordati e cancella quelle rimaste da una chiusura brusca.</summary>
+        /// <summary>All'avvio: cifra le sessioni rimaste in chiaro dopo una chiusura brusca e cancella quelle degli account non ricordati.</summary>
         public void TieniSessioni(IEnumerable<int> numeri)
         {
-            if (!Directory.Exists(Dati)) return;
             var tenute = new HashSet<string>(numeri.Select(Sessione), StringComparer.OrdinalIgnoreCase);
-            foreach (var d in Directory.GetDirectories(Dati, "account*")) if (!tenute.Contains(d)) Cancella(d);
             foreach (var f in Directory.GetFiles(Dati, "account*.dat")) if (!tenute.Contains(Path.ChangeExtension(f, null))) File.Delete(f);
-            // dopo una chiusura brusca c'è già la cartella, più recente del file cifrato
-            foreach (var d in tenute) if (!Directory.Exists(d)) Memoria.Decifra(d);
+            foreach (var d in Directory.GetDirectories(Dati, "account*"))
+                if (!tenute.Contains(d) || File.Exists(d + ".dat") || Memoria.Cifra(d)) Cancella(d);
         }
 
-        /// <summary>Alla chiusura: della sessione resta solo la copia cifrata.</summary>
+        /// <summary>Della sessione resta solo la copia cifrata.</summary>
         public void Cifra(int numero)
         {
-            string d = Sessione(numero);
-            if (Directory.Exists(d) && Memoria.Cifra(d)) Cancella(d);
+            lock (blocco)
+            {
+                string d = Sessione(numero);
+                if (Directory.Exists(d) && Memoria.Cifra(d)) Cancella(d);
+            }
         }
 
-        public void Elimina() { Cancella(Radice); }
+        public void Elimina()
+        {
+            lock (blocco) if (guardia != null) guardia.Dispose();
+            Cancella(Radice);
+        }
 
         static void Cancella(string dir)
         {

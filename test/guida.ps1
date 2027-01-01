@@ -54,6 +54,7 @@ function Assert-Uguale($cosa, $trovato, $atteso) {
     if ("$trovato" -cne "$atteso") { throw "$cosa`: atteso [$atteso], trovato [$trovato]" }
     "ok: $cosa -> $trovato"
 }
+function Get-Residui { "residui -> cartelle $(@(Get-ChildItem "$env:LOCALAPPDATA\Media Online Extractor*\motore-*", "$env:TEMP\MediaOnlineExtractor*-*" -ErrorAction SilentlyContinue).Count), processi $(@(Get-Process icloudpd -ErrorAction SilentlyContinue).Count)" }
 # la X apre sempre la richiesta: chiudere del tutto o restare in background
 function Open-Chiusura { [void]$script:proc.CloseMainWindow(); Wait-Per { Get-El CloseExit } 10 }
 function Stop-Prova {

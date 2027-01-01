@@ -25,6 +25,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Media Online Extractor")]
 [assembly: AssemblyProduct("Media Online Extractor")]
 [assembly: AssemblyVersion("2.0.0.0")]
+// mai una DLL dalla cartella dell'exe, che di solito è Download
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace MediaOnlineExtractor
 {
@@ -32,6 +34,15 @@ namespace MediaOnlineExtractor
     {
         [STAThread]
         static void Main(string[] argomenti)
+        {
+            SetDefaultDllDirectories(0x800); // lo stesso per le librerie che caricano WPF e Windows Forms: solo System32
+            Esegui(argomenti);
+        }
+        [DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(uint dove);
+
+        // a parte, così WPF si carica dopo la riga qui sopra
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void Esegui(string[] argomenti)
         {
             bool prima;
             using (var mostra = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + AreaTemporanea.Prefisso + "mostra"))
@@ -667,7 +678,7 @@ namespace MediaOnlineExtractor
         async Task AzionePrimaria()
         {
             if (scelto.Esito == Esito.Fermo || scelto.Esito == Esito.Incompleto) { await scelto.Scarica(); return; }
-            try { Process.Start("explorer.exe", Motore.Virgolette(scelto.Cartella)); } catch (Win32Exception) { }
+            try { Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), Motore.Virgolette(scelto.Cartella)); } catch (Win32Exception) { }
         }
 
         void Apri(string indirizzo)

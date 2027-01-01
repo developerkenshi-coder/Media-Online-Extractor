@@ -169,14 +169,21 @@ try {
 
     # --- una foto illeggibile: le altre si salvano, lo zip resta
     $z = "$download\takeout-20260207T101010Z-001.zip"
-    New-Zip 'takeout-20260207T101010Z-001.zip' ([ordered]@{ "$anno/rotta.jpg" = 'contenuto'; "$anno/sana.jpg" = 'sana' })
+    New-Zip 'takeout-20260207T101010Z-001.zip' ([ordered]@{
+        "$anno/rotta.jpg" = 'contenuto'; "$anno/gonfia.jpg" = 'g' * 5MB; "$anno/sana.jpg" = 'sana'; "$anno/prolissa.jpg" = 'prolissa'
+        "$anno/prolissa.jpg.supplemental-metadata.json" = (Json 'prolissa.jpg' 9).Insert(1, '"x":"' + 'x' * 1.5MB + '",')
+    })
     # un solo byte cambiato nell'impronta attesa: lo zip si apre e si estrae, ma il contenuto non corrisponde
-    $b = [IO.File]::ReadAllBytes($z); $fine = [Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf("PK$([char]1)$([char]2)"); $b[$fine + 16] = $b[$fine + 16] -bxor 1; [IO.File]::WriteAllBytes($z, $b)
+    $b = [IO.File]::ReadAllBytes($z); $fine = [Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf("PK$([char]1)$([char]2)"); $b[$fine + 16] = $b[$fine + 16] -bxor 1
+    # il secondo file dichiara 100 byte ed è di 5 MB
+    $fine = [Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf("PK$([char]1)$([char]2)", $fine + 4); [BitConverter]::GetBytes(100).CopyTo($b, $fine + 24); [IO.File]::WriteAllBytes($z, $b)
     Use-Zip 1; Import-Zip 'Mancano alcuni file'
     "nota -> $(Get-Testo ProgressNote)"
     Assert-Uguale 'zip con errori' (Get-Zip) 'takeout-20260207T101010Z-001.zip'
     Assert-Uguale 'foto sana' (Test-Path "$dest\2024\Senza mese\sana.jpg") 'True'
     Assert-Uguale 'foto rotta' (Test-Path "$dest\2024\Senza mese\rotta.jpg*") 'False'
+    Assert-Uguale 'file gonfiato' "$(Test-Path "$dest\2024\Senza mese\gonfia.jpg*"), $([bool](Select-String (Join-Path $env:LOCALAPPDATA 'Media Online Extractor Prova\registro.txt') -Pattern 'gonfia.jpg: il file nello zip è più grande' -Encoding UTF8 -Quiet))" 'False, True'
+    Assert-Uguale 'JSON enorme ignorato' (Test-Path "$dest\2024\Senza mese\prolissa.jpg") 'True'
     Invoke-El SideAction; Invoke-El ChangeZips
     Remove-Item "$download\*"; Wait-Per { (Get-Testo ExportFound) -like 'Nessuno*' }
 

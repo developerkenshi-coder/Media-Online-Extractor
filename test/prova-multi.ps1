@@ -52,6 +52,6 @@ try {
 }
 finally {
     Stop-Prova; Start-Sleep 1
-    "residui -> cartelle $(@(Get-ChildItem $env:TEMP -Directory -Filter 'MediaOnlineExtractorProva-*').Count), processi $(@(Get-Process | Where-Object { $_.Path -like '*MediaOnlineExtractorProva-*' }).Count)"
+    Get-Residui
     'password negli argomenti -> ' + [bool](Select-String -Path $env:FINTO_TRACCIA -Pattern 'giusta' -Quiet)
 }

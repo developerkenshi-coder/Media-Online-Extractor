@@ -16,5 +16,5 @@ try {
 }
 finally {
     Stop-Prova; Start-Sleep 1
-    "residui -> cartelle $(@(Get-ChildItem $env:TEMP -Directory -Filter 'MediaOnlineExtractor*-*').Count), processi $(@(Get-Process icloudpd -ErrorAction SilentlyContinue).Count)"
+    Get-Residui
 }

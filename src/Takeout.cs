@@ -134,7 +134,7 @@ namespace MediaOnlineExtractor
                 var foto = new HashSet<string>(voci.Select(v => v.Value.FullName.Split('/', '\\')).Where(p => p.Length > 3 && RxJsonFoto.IsMatch(p[p.Length - 1])).Select(p => p[1]));
                 foreach (var v in voci) Classifica(v.Value, v.Key, foto);
                 foreach (var m in media) TrovaJson(m);
-                Byte = media.Sum(m => m.Voce.Length);
+                Byte = media.Sum(m => Math.Max(0, m.Voce.Length));
                 Totale = media.Count;
                 Video = media.Count(m => TipiVideo.Contains(m.Tipo));
                 CercaPartiMancanti();
@@ -231,11 +231,12 @@ namespace MediaOnlineExtractor
         static Dati LeggiJson(Media m)
         {
             var r = new Dati();
-            if (m.Json == null) return r;
+            if (m.Json == null || m.Json.Length > 1 << 20) return r; // quelli di Google sono di pochi KB
             try
             {
                 Dictionary<string, object> d;
-                using (var s = new StreamReader(m.Json.Open(), Encoding.UTF8)) d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(s.ReadToEnd());
+                var testo = new char[m.Json.Length]; // non oltre quanto dichiara lo zip
+                using (var s = new StreamReader(m.Json.Open(), Encoding.UTF8)) d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(new string(testo, 0, s.ReadBlock(testo, 0, testo.Length)));
                 object o;
                 if (d.TryGetValue("title", out o)) r.Titolo = o as string;
                 if (d.TryGetValue("description", out o)) r.Descrizione = o as string;
@@ -361,6 +362,8 @@ namespace MediaOnlineExtractor
                 while ((n = da.Read(b, 0, b.Length)) > 0)
                 {
                     if (annullato) throw new OperationCanceledException();
+                    // il conto dello spazio si fida della dimensione dichiarata: non si scrive un byte di più
+                    if (a.Position + n > v.Length) throw new InvalidDataException(T("il file nello zip è più grande di quanto dichiara"));
                     crc = RtlComputeCrc32(crc, b, n);
                     a.Write(b, 0, n);
                 }

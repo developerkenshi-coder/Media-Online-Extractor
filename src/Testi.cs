@@ -214,6 +214,7 @@ namespace MediaOnlineExtractor
             { "Codice non accettato. Ne chiedo uno nuovo…", "Code not accepted. Requesting a new one…" },
             { "Questo account usa una chiave di sicurezza: inseriscila nel computer e toccala.", "This account uses a security key: plug it into the computer and touch it." },
             { "Questo account usa la Protezione avanzata dei dati: approva la richiesta arrivata su iPhone, iPad o Mac.", "This account uses Advanced Data Protection: approve the request sent to your iPhone, iPad or Mac." },
+            { "Un altro programma risponde al posto del motore di download: la password non è stata inviata. Chiudilo e riprova.", "Another program is answering in place of the download engine: the password was not sent. Close it and try again." },
             { "La sessione Apple è scaduta. Scrivi di nuovo la password.", "The Apple session has expired. Enter the password again." },
 
             // riepilogo e importazione
@@ -281,6 +282,7 @@ namespace MediaOnlineExtractor
             { "Restano quelli che contengono anche dati di altri servizi Google.", "Those that also contain data from other Google services are kept." },
             { "Restano quelli con file che non riconosco come foto o video.", "Those with files I don't recognize as photos or videos are kept." },
             { "il file nello zip è danneggiato", "the file in the zip is damaged" },
+            { "il file nello zip è più grande di quanto dichiara", "the file in the zip is larger than it declares" },
             { "Senza mese", "No month" },
             { "Senza data", "No date" },
             { "I file zip sono nel Cestino: svuotalo per liberare spazio.", "The zip files are in the Recycle Bin: empty it to free space." },
