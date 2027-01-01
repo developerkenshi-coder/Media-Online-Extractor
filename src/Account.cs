@@ -12,14 +12,14 @@ using System.Windows.Threading;
 
 namespace MediaOnlineExtractor
 {
-    public enum Servizio { ICloud, Google }
+    public enum Servizio { ICloud, Google, Telefono }
 
     public enum Passo { Accesso, Codice, Esportazione, Riepilogo, Download }
 
     public enum Esito { Attivo, InFermata, Fermo, Incompleto, Finito }
 
     /// <summary>
-    /// Un account iCloud (motore icloudpd) o Google (esportazione di Takeout) con la sua cartella. Non conosce la finestra:
+    /// Un account iCloud (motore icloudpd) o Google (esportazione di Takeout), oppure un telefono, con la sua cartella. Non conosce la finestra:
     /// espone solo lo stato da mostrare e segnala i cambiamenti con Cambiato. Vive sul thread della finestra.
     /// </summary>
     public sealed class Account : INotifyPropertyChanged
@@ -42,7 +42,7 @@ namespace MediaOnlineExtractor
         readonly List<KeyValuePair<string, string>> telefoniLetti = new List<KeyValuePair<string, string>>();
 
         Motore motore;
-        Takeout takeout;
+        Importatore letto, importatore; // l'elenco pronto da importare; l'importazione in corso
         Task importazione;
         bool perDownload, codiceErrato, interrotto, lettura, chiuso;
         enum Elenco { No, Librerie, Album }
@@ -80,6 +80,12 @@ namespace MediaOnlineExtractor
         public List<string> Zip = new List<string>();
         public bool ZipScelti;
         public string ErroreEsportazione;
+        // telefono
+        /// <summary>Il telefono di questa riga; null finché non ne è stato scelto uno.</summary>
+        public string IdTelefono;
+        public string StatoTelefono;
+        /// <summary>Telefoni pronti che nessun'altra riga usa.</summary>
+        public List<Dispositivo> TelefoniLiberi = new List<Dispositivo>();
         // riepilogo
         public string NotaRiepilogo;
         public int Totale = -1, Video = -1;
@@ -140,6 +146,9 @@ namespace MediaOnlineExtractor
         }
 
         public bool Google { get { return Servizio == Servizio.Google; } }
+        public bool DaTelefono { get { return Servizio == Servizio.Telefono; } }
+        /// <summary>Foto già su questo computer o collegate a lui: niente motore, filtri e controlli periodici.</summary>
+        public bool DaImportare { get { return Servizio != Servizio.ICloud; } }
 
         /// <summary>Null se l'account non va conservato.</summary>
         public Ricordo DaRicordare
@@ -151,7 +160,7 @@ namespace MediaOnlineExtractor
                 return new Ricordo
                 {
                     Numero = Numero, Email = EmailCollegata, Servizio = Servizio, Destinazione = Destinazione, Minuti = Minuti,
-                    Scelte = Scelte, Adp = Adp, Riprendi = daRiprendere, Zip = daRiprendere && Google ? Zip : null
+                    Scelte = Scelte, Adp = Adp, Riprendi = daRiprendere, Zip = daRiprendere && Google ? Zip : null, IdTelefono = IdTelefono
                 };
             }
         }
@@ -167,7 +176,8 @@ namespace MediaOnlineExtractor
             if (Scelte.Fonti == null || Scelte.Fonti.Count == 0) Scelte.Fonti = new List<string> { "" };
             Adp = r.Adp;
             riprendi = r.Riprendi;
-            if (!Google) return;
+            IdTelefono = r.IdTelefono;
+            if (!DaImportare) return;
             Passo = Passo.Esportazione;
             if (!riprendi || r.Zip == null) return;
             Zip = r.Zip;
@@ -177,6 +187,7 @@ namespace MediaOnlineExtractor
         /// <summary>Alla riapertura: ricollega l'account e continua il download che era in corso.</summary>
         public async Task Inizia()
         {
+            if (DaTelefono) return; // ci pensa TelefoniTrovati, appena è collegato
             if (!Google) { await Accedi(); return; }
             if (!riprendi || Zip.Count == 0) { riprendi = false; return; }
             await UsaZip();
@@ -200,9 +211,9 @@ namespace MediaOnlineExtractor
             }
         }
 
-        public string Nome { get { return Email.Trim().Length == 0 ? T("Nuovo account") : Email.Trim(); } }
+        public string Nome { get { return Email.Trim().Length > 0 ? Email.Trim() : DaTelefono ? T("Telefono") : T("Nuovo account"); } }
 
-        public string RigaElenco { get { return (Email.Trim().Length == 0 ? "" : Google ? "Google · " : "iCloud · ") + Riassunto; } }
+        public string RigaElenco { get { return (Email.Trim().Length == 0 ? "" : Google ? "Google · " : DaTelefono ? T("Telefono · ") : "iCloud · ") + Riassunto; } }
 
         public string Riassunto
         {
@@ -215,6 +226,7 @@ namespace MediaOnlineExtractor
                     case Passo.Codice:
                         return AttesaCodice != null ? T("Verifica del codice") : T("Serve il codice");
                     case Passo.Esportazione:
+                        if (DaTelefono) return ErroreEsportazione != null ? T("Telefono non leggibile") : T("In attesa del telefono");
                         return ErroreEsportazione != null ? T("File non leggibili") : Zip.Count > 0 ? T("File trovati: ") + N(Zip.Count) : T("In attesa dei file");
                     case Passo.Riepilogo:
                         return Totale < 0 ? T("Conto foto e video") : Totale == 0 ? T("Nessuna foto") : T("Pronto: ") + N(Totale) + T(" elementi");
@@ -331,7 +343,7 @@ namespace MediaOnlineExtractor
         /// <summary>Chiede a iCloud le librerie condivise e gli album. Interrompe i conteggi, che Scegli rifà.</summary>
         public async Task LeggiElenchi()
         {
-            if (Google || LetturaElenchi || Album != null) return;
+            if (DaImportare || LetturaElenchi || Album != null) return;
             ErroreElenchi = null;
             await Elenca(Elenco.Librerie);
         }
@@ -363,7 +375,7 @@ namespace MediaOnlineExtractor
         /// <summary>Applica le opzioni; con null lascia quelle di prima. Se serve, rifà i conteggi.</summary>
         public async Task Scegli(Scelte nuove)
         {
-            bool riconta = !Google && (!ConteggiChiusi || (nuove != null && !nuove.Fonti.SequenceEqual(Scelte.Fonti)));
+            bool riconta = !DaImportare && (!ConteggiChiusi || (nuove != null && !nuove.Fonti.SequenceEqual(Scelte.Fonti)));
             if (nuove != null) Scelte = nuove;
             ErroreRiepilogo = null;
             if (riconta) await Conta(); else Avvisa();
@@ -465,7 +477,9 @@ namespace MediaOnlineExtractor
 
         string CartellaProposta()
         {
-            string radice = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), Google ? T("Foto Google") : T("Foto iCloud"));
+            string radice = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), Google ? T("Foto Google") : DaTelefono ? T("Foto dal telefono") : T("Foto iCloud"));
+            if (DaTelefono) // due iPhone hanno lo stesso nome
+                return Enumerable.Range(1, 99).Select(n => Path.Combine(radice, Importatore.Pulisci(Email) + (n == 1 ? "" : " (" + n + ")"))).First(CartellaLibera);
             string breve = Path.Combine(radice, Regex.Replace(Email.Split('@')[0], "[^A-Za-z0-9._-]", "_").TrimEnd('.'));
             if (CartellaLibera(breve)) return breve;
             return Path.Combine(radice, Regex.Replace(Email, "[^A-Za-z0-9._@-]", "_").TrimEnd('.')); // mario@example.com e mario@example.org
@@ -544,12 +558,15 @@ namespace MediaOnlineExtractor
             Avvisa();
         }
 
-        /// <summary>Torna alla scelta dei file, anche per importare un'esportazione nuova.</summary>
+        /// <summary>Torna alla scelta dei file o del telefono, anche per importare di nuovo.</summary>
         public void CambiaZip()
         {
             Zip = new List<string>();
             ZipScelti = false;
-            ErroreEsportazione = null;
+            TelefoniLiberi = new List<Dispositivo>();
+            StatoTelefono = ErroreEsportazione = null;
+            if (letto != null) letto.Annulla();
+            letto = null;
             Passo = Passo.Esportazione;
             Avvisa();
         }
@@ -558,19 +575,26 @@ namespace MediaOnlineExtractor
         public async Task UsaZip()
         {
             if (Passo != Passo.Esportazione || Zip.Count == 0) return;
+            await Leggi(new Takeout(Zip), T("In questi file non ci sono foto o video di Google Foto."));
+        }
+
+        /// <summary>Conta foto e video, senza copiare nulla.</summary>
+        async Task Leggi(Importatore t, string vuoto)
+        {
+            letto = t;
             Totale = Video = -1;
             ConteggiChiusi = false;
-            NotaRiepilogo = null;
             VaiAlRiepilogo();
-            var scelti = Zip;
-            var t = new Takeout(scelti);
+            if (DaTelefono) NotaRiepilogo = T("Con molte foto può servire qualche minuto. Tieni il telefono sbloccato.");
+            Avvisa();
             string errore = null;
-            try { await Task.Run(delegate { t.Conta(); }); }
-            catch (Exception ex) { Annota(ex.ToString()); errore = ex.Message; }
-            if (chiuso || scelti != Zip) return;
-            if (errore == null && t.Totale == 0) errore = T("In questi file non ci sono foto o video di Google Foto.");
+            try { await Task.Run(new Action(t.Conta)); }
+            catch (Exception ex) { foreach (var e in t.Errori) Annota(e); Annota(ex.ToString()); errore = ex.Message; }
+            if (chiuso || letto != t) return;
+            if (errore == null && t.Totale == 0) errore = vuoto;
             if (errore != null)
             {
+                letto = null;
                 Passo = Passo.Esportazione;
                 ErroreEsportazione = errore;
                 Avvisa();
@@ -578,20 +602,64 @@ namespace MediaOnlineExtractor
             }
             Totale = t.Totale;
             Video = t.Video;
-            byteZip = t.Byte;
+            byteDaCopiare = t.Byte;
             ConteggiChiusi = true;
             NotaRiepilogo = t.Avvertenza;
             Avvisa();
         }
 
-        long byteZip;
+        // ------------------------------------------------------------ telefono
+
+        /// <summary>Apre la pagina che aspetta il telefono.</summary>
+        public void AspettaTelefono()
+        {
+            Servizio = Servizio.Telefono;
+            ServizioScelto = true;
+            CambiaZip();
+        }
+
+        /// <summary>Telefoni collegati in questo momento. Se ce n'è uno solo, o è quello di questa riga, lo legge subito.</summary>
+        public async Task TelefoniTrovati(List<Dispositivo> tutti, string problema)
+        {
+            if (!DaTelefono || Passo != Passo.Esportazione) return;
+            var miei = tutti.Where(d => !altri(this).Any(a => a.DaTelefono && a.IdTelefono == d.Id)).ToList();
+            var liberi = miei.Where(d => d.Leggibile).ToList();
+            string stato = problema ?? (tutti.Count == 0 ? T("Nessun telefono, per ora.")
+                : miei.Count == 0 ? T("Già nell'elenco: ") + string.Join(", ", tutti.Select(d => d.Nome))
+                : liberi.Count == 0 ? T("Trovato: ") + miei[0].Nome + T(". Sbloccalo e consenti l'accesso alle foto.")
+                : T("Scegli quale importare:"));
+            if (stato != StatoTelefono || !liberi.Select(d => d.Id).SequenceEqual(TelefoniLiberi.Select(d => d.Id)))
+            {
+                StatoTelefono = stato;
+                TelefoniLiberi = liberi;
+                ErroreEsportazione = null; // qualcosa è cambiato: vale la pena riprovare
+                Avvisa();
+            }
+            var d1 = IdTelefono != null ? liberi.FirstOrDefault(d => d.Id == IdTelefono) : liberi.Count == 1 ? liberi[0] : null;
+            if (d1 != null && ErroreEsportazione == null) await UsaTelefono(d1);
+        }
+
+        public async Task UsaTelefono(Dispositivo d)
+        {
+            if (Passo != Passo.Esportazione) return;
+            if (d.Nome != Email) Destinazione = "";
+            IdTelefono = d.Id;
+            Email = d.Nome;
+            ErroreEsportazione = null;
+            await Leggi(new Telefono(d.Id), T("Su questo telefono non vedo foto o video. Sbloccalo, consenti l'accesso e riprova."));
+            await Continua();
+        }
+
+        long byteDaCopiare;
 
         async Task Importa(string p)
         {
             interrotto = false;
-            Titolo = T("Ordino le foto…");
+            Titolo = DaTelefono ? T("Copio le foto…") : T("Ordino le foto…");
             bool completa = Scelte.Completa;
-            var t = takeout = new Takeout(Zip);
+            // un telefono appena letto non va riletto
+            var t = importatore = !DaTelefono ? new Takeout(Zip) : letto ?? new Telefono(IdTelefono);
+            letto = null;
             importazione = Task.Run(delegate { t.Importa(p, completa); });
             timer.Start();
             string errore = null;
@@ -599,17 +667,17 @@ namespace MediaOnlineExtractor
             catch (Exception ex) { Annota(ex.ToString()); errore = ex.Message; }
             foreach (var e in t.Errori) Annota(e);
             LeggiImportazione(t);
-            if (t != takeout) return; // fermata: lo stato lo scrive chi l'ha fermata
-            takeout = null;
+            if (t != importatore) return; // fermata: lo stato lo scrive chi l'ha fermata
+            importatore = null;
             timer.Stop();
             if (t.DiscoPieno) { Fermato(T("Spazio esaurito"), T("Il disco è pieno. Libera spazio e premi Riprendi, oppure scegli una cartella su un altro disco."), true); return; }
             if (errore != null) { Fermato(T("Importazione interrotta"), errore, true); return; }
             Fine();
-            Nota = Falliti > 0 ? Nota + T(" I file zip sono stati conservati.") : t.Cestina();
+            Nota = Falliti > 0 ? Nota + t.SeMancano : t.Conclusione();
             Avvisa();
         }
 
-        void LeggiImportazione(Takeout t)
+        void LeggiImportazione(Importatore t)
         {
             if (t.Totale > 0) DaContare = t.Totale;
             Contati = t.Fatti;
@@ -628,7 +696,7 @@ namespace MediaOnlineExtractor
                 libero = long.Parse(Environment.GetEnvironmentVariable("FINTO_SPAZIO") ?? libero.ToString());
 #endif
                 int video = Math.Max(0, Video);
-                long serve = Google ? byteZip
+                long serve = DaImportare ? byteDaCopiare
                     : 3000000L * (Scelte.Tipo == Tipo.SoloVideo ? 0 : Totale - video) + 50000000L * (Scelte.Tipo == Tipo.SoloFoto ? 0 : video);
                 if (serve <= libero) return null;
                 serve -= new DirectoryInfo(p).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); // già scaricati
@@ -680,7 +748,7 @@ namespace MediaOnlineExtractor
             Nota = null;
             Avvisa();
 
-            if (Google) { await Importa(p); return; }
+            if (DaImportare) { await Importa(p); return; }
 
             // come il .bat originale (--directory, --username e, se richiesto, ogni 3600 secondi), ma con cartelle Anno\Mese
             var a = ArgomentiComuni();
@@ -700,7 +768,7 @@ namespace MediaOnlineExtractor
             interrotto = true;
             Esito = Esito.InFermata;
             Titolo = T("Mi fermo…");
-            Nota = Google ? null : T("Finisco il file in corso.");
+            Nota = DaImportare ? null : T("Finisco il file in corso.");
             Avvisa();
             await ChiudiMotore(true);
             Fermato(T("Download fermato"), Completato ? null : T("Premi Riprendi per continuare: i file già scaricati vengono saltati."), false);
@@ -736,7 +804,7 @@ namespace MediaOnlineExtractor
                 Esito = Esito.Incompleto;
                 Titolo = T("Mancano alcuni file");
                 Nota = (Falliti == 1 ? T("1 file non è stato scaricato.") : N(Falliti) + T(" file non sono stati scaricati.")) +
-                    T(" Premi Riprendi per riprovare solo quelli.") + (Google ? "" : T(" Se restano fuori, possono essere danneggiati su iCloud."));
+                    T(" Premi Riprendi per riprovare solo quelli.") + (DaImportare ? "" : T(" Se restano fuori, possono essere danneggiati su iCloud."));
             }
             else
             {
@@ -936,7 +1004,7 @@ namespace MediaOnlineExtractor
 
         async Task Controlla()
         {
-            if (takeout != null) { LeggiImportazione(takeout); Avvisa(); return; }
+            if (importatore != null) { LeggiImportazione(importatore); Avvisa(); return; }
             var m = motore;
             if (m == null || lettura) return;
             lettura = true;
@@ -1000,13 +1068,13 @@ namespace MediaOnlineExtractor
         /// <summary>Chiude il motore; con "dolce" lascia finire il file in corso per qualche secondo.</summary>
         async Task ChiudiMotore(bool dolce)
         {
-            var t = takeout;
+            var t = importatore;
             if (t != null)
             {
-                takeout = null;
+                importatore = null;
                 timer.Stop();
                 t.Annulla();
-                await Task.WhenAny(importazione); // gli errori li legge Importa
+                await Task.WhenAny(importazione, Task.Delay(10000)); // gli errori li legge Importa; un telefono bloccato può non rispondere
                 return;
             }
             var m = motore;
@@ -1022,6 +1090,7 @@ namespace MediaOnlineExtractor
         {
             chiuso = true;
             dimenticato = dimentica;
+            if (letto != null) letto.Annulla();
             await ChiudiMotore(false);
             Password = "";
             await Task.Run(delegate { area.Rimuovi(Numero); if (dimentica) area.NuovaSessione(Numero); else area.Cifra(Numero); });
@@ -1032,7 +1101,7 @@ namespace MediaOnlineExtractor
         {
             bool dimentica = dimenticato = DaRicordare == null;
             chiuso = true;
-            if (takeout != null) takeout.Annulla();
+            if (importatore != null) importatore.Annulla();
             if (motore != null) motore.Dispose();
             if (dimentica) area.NuovaSessione(Numero); else area.Cifra(Numero);
         }

@@ -174,6 +174,8 @@ namespace MediaOnlineExtractor
                 Generale();
             };
             B("AddButton").Click += delegate { Aggiungi(); };
+            B("PhoneButton").Click += delegate { AggiungiTelefono(); };
+            B("PhoneCancel").Click += async delegate { await Togli(scelto); };
 
             email.TextChanged += delegate { if (disegno) return; scelto.ScriviEmail(email.Text); Disegna(); dominio.Stop(); dominio.Start(); };
             dominio.Tick += delegate { dominio.Stop(); RiconosciDominio(scelto); };
@@ -231,6 +233,7 @@ namespace MediaOnlineExtractor
             w.Dispatcher.ShutdownStarted += delegate { SystemEvents.UserPreferenceChanged -= coloriCambiati; };
             var cerca = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             cerca.Tick += async delegate { await Task.WhenAll(elenco.ToList().Select(a => a.CercaZip())); };
+            cerca.Tick += async delegate { await CercaTelefoni(); };
             cerca.Start();
             var novita = new DispatcherTimer { Interval = TimeSpan.FromHours(24) };
             novita.Tick += delegate { CercaAggiornamenti(); };
@@ -291,18 +294,53 @@ namespace MediaOnlineExtractor
 
         void Aggiungi()
         {
-            // un solo modulo vuoto alla volta
+            if (Vuoto() == null) return;
+            email.Focus();
+            Generale();
+        }
+
+        /// <summary>Seleziona il modulo vuoto, uno solo alla volta. Null se l'elenco è pieno.</summary>
+        Account Vuoto()
+        {
             var vuoto = elenco.FirstOrDefault(a => a.Passo == Passo.Accesso && a.AttesaAccesso == null && a.Email.Trim().Length == 0);
             if (vuoto == null)
             {
                 int n = Enumerable.Range(1, MassimoAccount).FirstOrDefault(i => elenco.All(a => a.Numero != i));
-                if (n == 0) return;
+                if (n == 0) return null;
                 vuoto = Nuovo(n);
             }
-            lista.SelectedItem = vuoto;
-            lista.ScrollIntoView(vuoto);
-            email.Focus();
-            Generale();
+            Seleziona(vuoto);
+            return vuoto;
+        }
+
+        void Seleziona(Account a)
+        {
+            lista.SelectedItem = a;
+            lista.ScrollIntoView(a);
+        }
+
+        void AggiungiTelefono()
+        {
+            var inAttesa = elenco.FirstOrDefault(a => a.DaTelefono && a.Passo == Passo.Esportazione);
+            if (inAttesa != null) { Seleziona(inAttesa); return; }
+            var nuovo = Vuoto();
+            if (nuovo != null) nuovo.AspettaTelefono();
+        }
+
+        bool cercaTelefoni;
+
+        async Task CercaTelefoni()
+        {
+            if (cercaTelefoni || !elenco.Any(a => a.DaTelefono && a.Passo == Passo.Esportazione)) return;
+            cercaTelefoni = true;
+            var inUso = elenco.Where(a => a.DaTelefono && a.Passo != Passo.Esportazione).Select(a => a.IdTelefono).ToList();
+            var trovati = new List<Dispositivo>();
+            string problema = null;
+            try { trovati = await Task.Run(delegate { return Telefono.Cerca(inUso); }); }
+            catch (Exception) { problema = T("Windows non riesce a leggere i telefoni. Nelle edizioni N va installato il Media Feature Pack."); }
+            cercaTelefoni = false;
+            if (chiusura) return;
+            await Task.WhenAll(elenco.ToList().Select(a => a.TelefoniTrovati(trovati, problema)));
         }
 
         Account Nuovo(int numero)
@@ -348,12 +386,12 @@ namespace MediaOnlineExtractor
             Avviso("Overall", dl.Count < 2 ? null : T("In tutto ") + pc + "%, " + Account.N((int)fatti) + T(" di ") + Account.N((int)tutti));
             w.TaskbarItemInfo.ProgressState = dl.Count == 0 ? TaskbarItemProgressState.None : attivi || finiti ? TaskbarItemProgressState.Normal : TaskbarItemProgressState.Paused;
             w.TaskbarItemInfo.ProgressValue = pc / 100.0;
-            B("AddButton").IsEnabled = elenco.Count < MassimoAccount;
+            B("AddButton").IsEnabled = B("PhoneButton").IsEnabled = elenco.Count < MassimoAccount;
             TieniSveglio(attivi);
             int pronti = elenco.Count(a => a.Pronto);
             B("StartAll").Content = T("Scarica tutti (") + pronti + ")";
             Mostra("StartAll", pronti > 1);
-            B("StartButton").Content = pronti > 1 ? (scelto.Google ? T("Importa ") : T("Scarica ")) + T("solo questo") : scelto.Google ? T("Importa ") + T("tutto") : Filtrato(scelto) || !scelto.Scelte.TuttaLaLibreria ? T("Scarica") : T("Scarica tutto");
+            B("StartButton").Content = pronti > 1 ? (scelto.DaImportare ? T("Importa ") : T("Scarica ")) + T("solo questo") : scelto.DaImportare ? T("Importa ") + T("tutto") : Filtrato(scelto) || !scelto.Scelte.TuttaLaLibreria ? T("Scarica") : T("Scarica tutto");
             icona.Text = w.Title + (attivi ? ": " + pc + "%" : "");
             Salva();
 
@@ -377,14 +415,18 @@ namespace MediaOnlineExtractor
             try
             {
                 ricorda.IsChecked = a.Ricorda;
+                ricorda.Content = a.DaTelefono ? T("Ricorda questo telefono") : T("Ricorda questo account");
+                B("SummaryLogout").Content = B("ProgressLogout").Content = a.DaTelefono ? T("Togli dall'elenco") : T("Esci dall'account");
                 Mostra("PageLogin", a.Passo == Passo.Accesso);
                 Mostra("PageCode", a.Passo == Passo.Codice);
-                Mostra("PageExport", a.Passo == Passo.Esportazione);
+                Mostra("PageExport", a.Passo == Passo.Esportazione && a.Google);
+                Mostra("PagePhone", a.Passo == Passo.Esportazione && a.DaTelefono);
                 Mostra("PageSummary", a.Passo == Passo.Riepilogo);
                 Mostra("PageProgress", a.Passo == Passo.Download);
                 DisegnaAccesso(a);
                 DisegnaCodice(a);
                 DisegnaEsportazione(a);
+                DisegnaTelefono(a);
                 DisegnaRiepilogo(a);
                 DisegnaDownload(a);
                 scena.Mostra(a, a != mostrato);
@@ -455,11 +497,43 @@ namespace MediaOnlineExtractor
             B("UseZips").IsEnabled = a.Zip.Count > 0;
         }
 
+        List<Dispositivo> dispositiviMostrati;
+
+        void DisegnaTelefono(Account a)
+        {
+            Testo("PhoneFound", a.StatoTelefono ?? T("Cerco il telefono…"));
+            Avviso("PhoneError", a.ErroreEsportazione);
+            B("PhoneCancel").Content = a.IdTelefono == null ? T("Annulla") : T("Togli dall'elenco");
+            if (dispositiviMostrati == a.TelefoniLiberi) return;
+            dispositiviMostrati = a.TelefoniLiberi;
+            var pulsanti = F<StackPanel>("PhoneList");
+            pulsanti.Children.Clear();
+            foreach (var d in a.TelefoniLiberi)
+            {
+                var telefono = d;
+                var b = new Button { Style = (Style)w.FindResource("Primary"), Margin = new Thickness(0, 10, 0, 0), Content = new TextBlock { Text = T("Importa da ") + d.Nome, TextTrimming = TextTrimming.CharacterEllipsis } };
+                System.Windows.Automation.AutomationProperties.SetName(b, T("Importa da ") + d.Nome);
+                b.Click += async delegate
+                {
+                    var riga = a;
+                    // la riga di un telefono ricordato resta sua
+                    if (a.IdTelefono != null && a.IdTelefono != telefono.Id && a.Email != telefono.Nome)
+                    {
+                        riga = Vuoto();
+                        if (riga == null) return;
+                        riga.AspettaTelefono();
+                    }
+                    await riga.UsaTelefono(telefono);
+                };
+                pulsanti.Children.Add(b);
+            }
+        }
+
         void DisegnaRiepilogo(Account a)
         {
             bool pronto = a.Totale >= 0;
             Testo("Account", a.Email);
-            Testo("SummaryTitle", !pronto ? T("Conto foto e video…") : a.Totale == 0 ? T("Nessuna foto su iCloud") : a.Google ? T("Pronto a importare") : T("Pronto a scaricare"));
+            Testo("SummaryTitle", !pronto ? T("Conto foto e video…") : a.Totale == 0 ? T("Nessuna foto su iCloud") : a.DaImportare ? T("Pronto a importare") : T("Pronto a scaricare"));
             Testo("CountTotal", pronto ? Account.N(a.Totale) : "…");
             bool divisi = pronto && a.Video >= 0 && a.Video <= a.Totale;
             string ignoto = a.ConteggiChiusi ? T("n.d.") : "…";
@@ -467,7 +541,8 @@ namespace MediaOnlineExtractor
             Testo("CountPhotos", divisi ? Account.N(a.Totale - a.Video) : ignoto);
             if (destinazione.Text != a.Destinazione) destinazione.Text = a.Destinazione;
             controllo.SelectedIndex = Math.Max(0, Array.IndexOf(Intervalli, a.Minuti));
-            Mostra("WatchBox", !a.Google);
+            Mostra("WatchBox", !a.DaImportare);
+            Mostra("OptionsBox", !a.DaTelefono);
             Testo("OptionsSummary", RiassuntoScelte(a));
             Mostra("ChangeZips", a.Google);
             Avviso("SummaryNote", a.NotaRiepilogo ?? (Filtrato(a) ? T("I numeri qui sopra non tengono conto di tipo e date: scarico solo quello che corrisponde.") : null));
@@ -487,10 +562,10 @@ namespace MediaOnlineExtractor
             F<ProgressBar>("Bar").Value = a.Percento;
             Mostra("ProgressCopy", a.DettagliDownload);
             bool fermo = a.Esito == Esito.Fermo || a.Esito == Esito.Incompleto;
-            bool googleFinito = a.Google && a.Esito == Esito.Finito;
-            Mostra("ProgressLogout", fermo || googleFinito);
+            bool importato = a.DaImportare && a.Esito == Esito.Finito;
+            Mostra("ProgressLogout", fermo || importato);
             B("MainAction").Content = fermo ? T("Riprendi") : T("Apri cartella");
-            B("SideAction").Content = fermo ? T("Cambia cartella") : googleFinito ? T("Importa altri file") : a.Esito == Esito.Finito ? T("Esci dall'account") : T("Ferma");
+            B("SideAction").Content = fermo ? T("Cambia cartella") : importato ? a.Google ? T("Importa altri file") : T("Importa di nuovo") : a.Esito == Esito.Finito ? T("Esci dall'account") : T("Ferma");
             B("SideAction").IsEnabled = a.Esito != Esito.InFermata;
             B("MainAction").IsEnabled = !a.InAvvio;
         }
@@ -501,14 +576,14 @@ namespace MediaOnlineExtractor
         readonly HashSet<string> fonti = new HashSet<string>();
         List<string> fontiMostrate;
 
-        static bool Filtrato(Account a) { return !a.Google && (a.Scelte.Tipo != Tipo.Tutto || a.Scelte.Dal != null || a.Scelte.Al != null); }
+        static bool Filtrato(Account a) { return !a.DaImportare && (a.Scelte.Tipo != Tipo.Tutto || a.Scelte.Dal != null || a.Scelte.Al != null); }
 
         static string Giorno(string iso) { return iso == null ? "" : DateTime.ParseExact(iso, "yyyy-MM-dd", null).ToString("d", Testi.Cultura); }
 
         static string RiassuntoScelte(Account a)
         {
             var s = a.Scelte;
-            if (a.Google) return s.Automatico ? T("Importo da solo le nuove esportazioni") : "";
+            if (a.DaImportare) return s.Automatico ? T("Importo da solo le nuove esportazioni") : "";
             var parti = new List<string> { new[] { T("Foto e video"), T("Solo foto"), T("Solo video") }[(int)s.Tipo] };
             if (s.Dal != null) parti.Add(T("dal ") + Giorno(s.Dal));
             if (s.Al != null) parti.Add(T("al ") + Giorno(s.Al));
@@ -697,7 +772,7 @@ namespace MediaOnlineExtractor
         async Task AzioneSecondaria()
         {
             if (scelto.Esito == Esito.Fermo || scelto.Esito == Esito.Incompleto) scelto.CambiaCartella();
-            else if (scelto.Esito == Esito.Finito && scelto.Google) scelto.CambiaZip();
+            else if (scelto.Esito == Esito.Finito && scelto.DaImportare) scelto.CambiaZip();
             else if (scelto.Esito == Esito.Finito) await Togli(scelto);
             else await scelto.Ferma();
         }

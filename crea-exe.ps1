@@ -69,6 +69,6 @@ if ($Prova -and -not $MotoreVero) {
     /r:System.Xaml.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
     /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Security.dll `
     "/resource:$motore,motore.exe" "/resource:$qui\src\Finestra.xaml,finestra.xaml" "/resource:$ico,icona.ico" `
-    "$qui\src\Finestra.cs" "$qui\src\Account.cs" "$qui\src\Motore.cs" "$qui\src\Memoria.cs" "$qui\src\Takeout.cs" "$qui\src\Scena.cs" "$qui\src\SceltaCartella.cs" "$qui\src\Metadati.cs" "$qui\src\Sistema.cs" "$qui\src\Testi.cs" "$qui\src\Tema.cs"
+    "$qui\src\Finestra.cs" "$qui\src\Account.cs" "$qui\src\Motore.cs" "$qui\src\Memoria.cs" "$qui\src\Importatore.cs" "$qui\src\Takeout.cs" "$qui\src\Telefono.cs" "$qui\src\Scena.cs" "$qui\src\SceltaCartella.cs" "$qui\src\Metadati.cs" "$qui\src\Sistema.cs" "$qui\src\Testi.cs" "$qui\src\Tema.cs"
 if ($LASTEXITCODE) { throw 'Compilazione non riuscita' }
 Get-Item $exe | Select-Object Name, Length

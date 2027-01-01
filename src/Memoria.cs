@@ -44,6 +44,7 @@ namespace MediaOnlineExtractor
         public Scelte Scelte;
         public bool Adp, Riprendi;
         public List<string> Zip;
+        public string IdTelefono;
     }
 
     public sealed class Impostazioni

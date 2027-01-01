@@ -16,12 +16,8 @@ namespace MediaOnlineExtractor
     /// Foto e video di un'esportazione di Google Takeout, letti direttamente dagli zip e ordinati in Anno\Mese.
     /// Date e nomi originali stanno in file JSON accanto alle foto, a volte in un altro zip della stessa esportazione.
     /// </summary>
-    public sealed class Takeout
+    public sealed class Takeout : Importatore
     {
-        const string Parziale = ".takeout-part";
-
-        static readonly HashSet<string> TipiVideo = Tipi("mp4 mov m4v avi mkv webm 3gp 3g2 mpg mpeg mpe mts m2ts m2t ts wmv asf flv divx vob mod tod insv 360 mp");
-        static readonly HashSet<string> TipiFoto = Tipi("jpg jpeg jpe png gif bmp webp heic heif avif jxl tif tiff dng cr2 cr3 crw nef nrw arw srf sr2 orf rw2 raf pef srw rwl raw x3f gpr insp ico");
         static readonly HashSet<string> TipiAccessori = Tipi("json html");
 
         // la cartella delle foto ha il nome nella lingua dell'account: si riconosce dai JSON accanto alle foto, in ogni lingua
@@ -32,7 +28,6 @@ namespace MediaOnlineExtractor
         static readonly Regex RxNumerato = new Regex(@"^(.+)(\(\d+\))(\.[^.]*)?$");
         static readonly Regex RxModificata = new Regex(@"^(.+)-[^-]+?(\(\d+\))?(\.[^.]+)$"); // IMG-modificato.jpg, in ogni lingua
         static readonly Regex RxParte = new Regex(@"^(takeout-.+)-(\d{3})(?: ?\(\d+\))?\.zip$", RegexOptions.IgnoreCase);
-        static readonly Regex RxRiservato = new Regex(@"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", RegexOptions.IgnoreCase);
 
         sealed class Media
         {
@@ -45,28 +40,13 @@ namespace MediaOnlineExtractor
         readonly bool[] daTenere;
         readonly List<Media> media = new List<Media>();
         readonly Dictionary<string, ZipArchiveEntry> json = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
-        volatile bool annullato;
         bool altriServizi, sconosciuti, partiMancanti;
-        int senzaData;
-
-        public readonly List<string> Errori = new List<string>();
-        public volatile int Totale, Video, Fatti, Salvati, Falliti;
-        public volatile string FileCorrente = "";
-        public volatile bool DiscoPieno;
-        /// <summary>Spazio occupato da foto e video una volta estratti.</summary>
-        public long Byte;
-        /// <summary>Che cosa succederà agli zip, da dire prima di importare.</summary>
-        public string Avvertenza { get; private set; }
 
         public Takeout(List<string> file)
         {
             zip = file;
             daTenere = new bool[file.Count];
         }
-
-        static string T(string testo) { return Testi.T(testo); }
-
-        static HashSet<string> Tipi(string elenco) { return new HashSet<string>(elenco.Split(' ').Select(t => "." + t), StringComparer.OrdinalIgnoreCase); }
 
         // ------------------------------------------------------------ ricerca
 
@@ -259,40 +239,18 @@ namespace MediaOnlineExtractor
 
         // ------------------------------------------------------------ importazione
 
-        public void Conta()
+        public override void Conta()
         {
             foreach (var a in Apri()) a.Dispose();
         }
 
-        public void Annulla() { annullato = true; }
-
-        public void Importa(string destinazione, bool completa)
+        public override void Importa(string destinazione, bool completa)
         {
             var archivi = Apri();
-            importati = new Importati();
-            try
-            {
-                try { foreach (var f in Directory.GetFiles(destinazione, "*" + Parziale + "*", SearchOption.AllDirectories)) File.Delete(f); } // resti di un'interruzione
-                catch (UnauthorizedAccessException) { }
-                // prima le foto con la data: le copie senza JSON (album) si riconoscono da quelle già salvate
-                foreach (var m in media.OrderBy(x => x.Json == null))
-                {
-                    if (annullato) return;
-                    try { Salva(m, destinazione, completa); }
-                    catch (OperationCanceledException) { return; }
-                    catch (Exception ex)
-                    {
-                        Errori.Add(m.Voce.FullName + ": " + ex.Message);
-                        int codice = ex.HResult & 0xFFFF;
-                        if (ex is IOException && (codice == 112 || codice == 39)) { DiscoPieno = true; return; }
-                        Falliti++;
-                    }
-                    Fatti++;
-                }
-            }
-            finally { importati.Scrivi(); foreach (var a in archivi) a.Dispose(); }
+            // prima le foto con la data: le copie senza JSON (album) si riconoscono da quelle già salvate
+            try { Importa(media.OrderBy(x => x.Json == null), m => m.Voce.FullName, destinazione, m => Salva(m, destinazione, completa)); }
+            finally { foreach (var a in archivi) a.Dispose(); }
         }
-        Importati importati;
 
         void Salva(Media m, string destinazione, bool completa)
         {
@@ -304,40 +262,22 @@ namespace MediaOnlineExtractor
             uint crc = Crc(m.Voce);
             string chiave = crc.ToString("x8") + "|" + m.Voce.Length + "|" + m.Nome;
             // senza JSON basta che la stessa foto sia già nella destinazione, in qualunque mese
-            if (importati.Contiene(chiave, dati.Scatto == null ? null : Cartella(m, destinazione, dati.Scatto), destinazione)) return;
+            if (GiaImportata(chiave, dati.Scatto == null ? null : Cartella(m, destinazione, dati.Scatto), destinazione)) return;
 
-            string parziale = Path.Combine(destinazione, Guid.NewGuid().ToString("N") + Parziale);
+            string parziale = NuovoParziale(destinazione);
             try
             {
                 Estrai(m.Voce, parziale, crc);
                 DateTime? data = dati.Scatto ?? Metadati.Data(parziale, m.Tipo);
                 if (completa && Metadati.Jpeg(nome)) Metadati.Completa(parziale, data, dati.Latitudine, dati.Longitudine, dati.Altitudine, dati.Descrizione);
-                if (data != null)
-                {
-                    try { File.SetCreationTimeUtc(parziale, data.Value); File.SetLastWriteTimeUtc(parziale, data.Value); }
-                    catch (ArgumentOutOfRangeException) { } // data che il disco non sa rappresentare
-                }
-                string cartella = Cartella(m, destinazione, data);
-                Directory.CreateDirectory(cartella);
-                string file;
-                for (int n = 1; ; n++)
-                {
-                    file = Path.Combine(cartella, n == 1 ? nome : Path.GetFileNameWithoutExtension(nome) + " (" + n + ")" + Path.GetExtension(nome));
-                    if (!File.Exists(file)) { File.Move(parziale, file); Salvati++; if (data == null) senzaData++; break; }
-                    if (Uguali(parziale, file)) break; // già importata, o copia dentro un album
-                }
-                importati.Aggiungi(chiave, file);
+                Deposita(parziale, nome, data, Cartella(m, destinazione, data), chiave);
             }
             finally { File.Delete(parziale); }
         }
 
         static string Cartella(Media m, string destinazione, DateTime? data)
         {
-            if (data != null)
-            {
-                var locale = data.Value.ToLocalTime();
-                return Path.Combine(destinazione, locale.ToString("yyyy", CultureInfo.InvariantCulture), locale.ToString("MM", CultureInfo.InvariantCulture));
-            }
+            if (data != null) return CartellaMese(destinazione, data.Value);
             var anno = RxAnno.Match(m.Cartella.Substring(m.Cartella.LastIndexOf('/') + 1));
             return anno.Success ? Path.Combine(destinazione, anno.Groups[1].Value, T("Senza mese")) : Path.Combine(destinazione, T("Senza data"));
         }
@@ -372,108 +312,10 @@ namespace MediaOnlineExtractor
         }
         [DllImport("ntdll.dll")] static extern uint RtlComputeCrc32(uint parziale, byte[] dati, int lungo);
 
-        /// <summary>Due JPEG sono uguali se lo è l'immagine: i dati aggiunti da questo programma non contano.</summary>
-        bool Uguali(string uno, string due)
-        {
-            using (var x = new BufferedStream(File.OpenRead(uno), 1 << 17))
-            using (var y = new BufferedStream(File.OpenRead(due), 1 << 17))
-            {
-                long i = -1, j = -1;
-                if (Metadati.Jpeg(due)) { i = Metadati.InizioImmagine(x); j = Metadati.InizioImmagine(y); }
-                if (i < 0 || j < 0) i = j = 0;
-                if (x.Length - i != y.Length - j) return false;
-                x.Position = i;
-                y.Position = j;
-                int a, n = 0;
-                do
-                {
-                    if ((++n & 0xFFFFF) == 0 && annullato) throw new OperationCanceledException();
-                    a = x.ReadByte();
-                    if (a != y.ReadByte()) return false;
-                } while (a >= 0);
-                return true;
-            }
-        }
-
-        /// <summary>
-        /// Foto già importate, riconosciute dall'impronta nello zip: una seconda importazione non deve rileggerle.
-        /// Vale solo se il file è ancora al suo posto e non è cambiato.
-        /// </summary>
-        sealed class Importati
-        {
-            static readonly string Percorso = Path.Combine(AreaTemporanea.Dati, "importati.txt");
-            static readonly object blocco = new object(); // più account possono importare insieme
-
-            readonly Dictionary<string, List<string[]>> note = new Dictionary<string, List<string[]>>();
-            readonly List<string> nuove = new List<string>();
-
-            public Importati()
-            {
-                lock (blocco)
-                    if (File.Exists(Percorso))
-                        foreach (var riga in File.ReadLines(Percorso)) Ricorda(riga.Split('\t'));
-            }
-
-            void Ricorda(string[] r)
-            {
-                if (r.Length != 4) return;
-                List<string[]> l;
-                if (!note.TryGetValue(r[0], out l)) note.Add(r[0], l = new List<string[]>());
-                l.Add(r);
-            }
-
-            public bool Contiene(string chiave, string cartella, string destinazione)
-            {
-                List<string[]> l;
-                if (!note.TryGetValue(chiave, out l)) return false;
-                return l.Any(r => (cartella != null ? string.Equals(Path.GetDirectoryName(r[1]), cartella, StringComparison.OrdinalIgnoreCase)
-                        : r[1].StartsWith(destinazione.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) && Firma(r[1]) == r[2] + "\t" + r[3]);
-            }
-
-            static string Firma(string file)
-            {
-                var f = new FileInfo(file);
-                return f.Exists ? f.Length + "\t" + f.LastWriteTimeUtc.Ticks : null;
-            }
-
-            public void Aggiungi(string chiave, string file)
-            {
-                string riga = chiave + "\t" + file + "\t" + Firma(file);
-                Ricorda(riga.Split('\t'));
-                nuove.Add(riga);
-                if (nuove.Count >= 200) Scrivi();
-            }
-
-            public void Scrivi()
-            {
-                lock (blocco)
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(AreaTemporanea.Dati);
-                        File.AppendAllLines(Percorso, nuove);
-                    }
-                    catch (IOException) { } // serve solo a fare prima
-                    catch (UnauthorizedAccessException) { }
-                    nuove.Clear();
-                }
-            }
-        }
-
-        /// <summary>I nomi arrivano da fuori: niente percorsi, caratteri vietati o nomi riservati di Windows.</summary>
-        static string Pulisci(string nome)
-        {
-            var vietati = Path.GetInvalidFileNameChars();
-            string p = new string(nome.Select(c => vietati.Contains(c) ? '_' : c).ToArray()).TrimEnd('.', ' ');
-            if (p.Length == 0 || RxRiservato.IsMatch(p)) p = "_" + p;
-            string tipo = Path.GetExtension(p);
-            return p.Length <= 180 || tipo.Length > 20 ? p.Substring(0, Math.Min(p.Length, 180)) : p.Substring(0, 180 - tipo.Length) + tipo;
-        }
-
         // ------------------------------------------------------------ zip importati
 
         /// <summary>Sposta nel Cestino gli zip importati senza errori e restituisce la nota da mostrare.</summary>
-        public string Cestina()
+        public override string Conclusione()
         {
             int tolti = 0;
             for (int i = 0; i < zip.Count; i++)
@@ -490,6 +332,8 @@ namespace MediaOnlineExtractor
             if (senzaData > 0) nota += T(" Foto e video senza la data di Google: ") + Account.N(senzaData) + T(", in \"Senza mese\" o \"Senza data\".");
             return nota;
         }
+
+        public override string SeMancano { get { return T(" I file zip sono stati conservati."); } }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct SHFILEOPSTRUCT

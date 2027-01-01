@@ -259,6 +259,7 @@
         <TextBlock FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Text="Account"/>
       </DockPanel>
       <Button x:Name="AddButton" DockPanel.Dock="Bottom" Style="{StaticResource Secondary}" Content="Aggiungi account"/>
+      <Button x:Name="PhoneButton" DockPanel.Dock="Bottom" Style="{StaticResource Secondary}" Margin="0,0,0,8" Content="Importa dal telefono"/>
       <Button x:Name="UpdateLink" DockPanel.Dock="Bottom" Style="{StaticResource Link}" FontSize="13" Margin="11,0,0,8" Visibility="Collapsed"/>
       <CheckBox x:Name="Remember" DockPanel.Dock="Bottom" Margin="11,8,0,14" FontSize="13" Foreground="{DynamicResource Ink}" VerticalContentAlignment="Center" Content="Ricorda questo account"
                 ToolTip="Alla prossima apertura ritrovi l'account già collegato. La password non viene salvata."/>
@@ -387,6 +388,22 @@
         </StackPanel>
       </DockPanel>
 
+      <!-- 2. Telefono -->
+      <StackPanel x:Name="PagePhone" Visibility="Collapsed">
+        <TextBlock Style="{StaticResource Body}" Text="Passo 2 di 4"/>
+        <TextBlock Style="{StaticResource H1}" Margin="0,2,0,8" Text="Collega il telefono"/>
+        <TextBlock Style="{StaticResource Body}" Text="Collegalo al computer con il cavo e sbloccalo. Lo trovo da solo."/>
+        <TextBlock Style="{StaticResource Label}" Margin="0,16,0,2" Text="Android"/>
+        <TextBlock Style="{StaticResource Body}" Text="Apri la notifica della connessione USB e scegli &quot;Trasferimento di file&quot;."/>
+        <TextBlock Style="{StaticResource Label}" Margin="0,14,0,2" Text="iPhone"/>
+        <TextBlock Style="{StaticResource Body}" Text="Tocca &quot;Autorizza&quot; quando chiede di accedere a foto e video. Per avere i file originali, nelle impostazioni di Foto, in fondo, scegli &quot;Mantieni originali&quot;."/>
+        <TextBlock Style="{StaticResource Label}" Margin="0,22,0,4" Text="Telefono collegato"/>
+        <TextBlock x:Name="PhoneFound" Style="{StaticResource Body}" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel x:Name="PhoneList"/>
+        <TextBlock x:Name="PhoneError" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Danger}" LineHeight="20" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
+        <Button x:Name="PhoneCancel" Style="{StaticResource Link}" Margin="0,12,0,0" Content="Annulla"/>
+      </StackPanel>
+
       <!-- 3. Riepilogo -->
       <DockPanel x:Name="PageSummary" Visibility="Collapsed">
         <Grid DockPanel.Dock="Bottom" Margin="0,16,0,0">
@@ -414,7 +431,7 @@
             <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold" Text="Cerca foto nuove"/>
             <ComboBox x:Name="Watch" AutomationProperties.Name="Cerca foto nuove"/>
           </DockPanel>
-          <DockPanel Margin="0,8,0,0">
+          <DockPanel x:Name="OptionsBox" Margin="0,8,0,0">
             <Button x:Name="OptionsButton" Style="{StaticResource Link}" Margin="0,0,12,0" Content="Opzioni"/>
             <TextBlock x:Name="OptionsSummary" Style="{StaticResource Body}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
           </DockPanel>
