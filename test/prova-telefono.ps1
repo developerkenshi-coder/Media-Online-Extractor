@@ -28,7 +28,7 @@ function New-Jpeg($data) {
     , $m.ToArray()
 }
 function Get-File($cartella = $dest) { (Get-ChildItem $cartella -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($cartella.Length + 1) } | Sort-Object) -join '|' }
-function Get-Impronta($cartella) { (Get-ChildItem $cartella -Recurse -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
+function Get-Impronta($cartella) { (Get-ChildItem $cartella -Recurse -Force -File | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$((Get-FileHash $_.FullName).Hash)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
 function Wait-Conteggio { Wait-Per { (Get-Testo CountTotal) -match '^\d' } }
 function Get-Conteggi { "$(Get-Testo CountTotal) / $(Get-Testo CountPhotos) / $(Get-Testo CountVideos)" }
 function Import-Telefono($titolo = 'Tutto scaricato') { Invoke-El StartButton; Wait-Per { (Get-Testo ProgressTitle) -eq $titolo } 60 }
