@@ -430,7 +430,7 @@ namespace MediaOnlineExtractor
             Totale = t.Totale;
             Video = t.Video;
             ConteggiChiusi = true;
-            NotaRiepilogo = t.Avvertenza ?? "Alla fine restano solo foto e video: i file zip importati vanno nel Cestino.";
+            NotaRiepilogo = t.Avvertenza;
             Avvisa();
         }
 

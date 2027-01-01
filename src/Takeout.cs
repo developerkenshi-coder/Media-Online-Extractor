@@ -52,7 +52,7 @@ namespace MediaOnlineExtractor
         public volatile int Totale, Video, Fatti, Salvati, Falliti;
         public volatile string FileCorrente = "";
         public volatile bool DiscoPieno;
-        /// <summary>Perché alcuni zip verranno conservati; null se non c'è nulla da dire.</summary>
+        /// <summary>Che cosa succederà agli zip, da dire prima di importare.</summary>
         public string Avvertenza { get; private set; }
 
         public Takeout(List<string> file)
@@ -146,9 +146,10 @@ namespace MediaOnlineExtractor
             partiMancanti = mancanti.Count > 0;
             var motivi = new List<string>();
             if (partiMancanti) motivi.Add("Mancano delle parti dell'esportazione (" + string.Join(", ", mancanti.Take(5)) + "). Scaricale e scegli di nuovo i file, oppure continua: gli zip saranno conservati.");
-            if (altriServizi) motivi.Add("Gli zip che contengono anche dati di altri servizi Google saranno conservati.");
-            if (sconosciuti) motivi.Add("Gli zip con file che non riconosco come foto o video saranno conservati.");
-            Avvertenza = motivi.Count == 0 ? null : string.Join(" ", motivi);
+            else motivi.Add("Alla fine restano solo foto e video: i file zip importati vanno nel Cestino.");
+            if (altriServizi) motivi.Add("Restano quelli che contengono anche dati di altri servizi Google.");
+            if (sconosciuti) motivi.Add("Restano quelli con file che non riconosco come foto o video.");
+            Avvertenza = string.Join(" ", motivi);
         }
 
         // ------------------------------------------------------------ JSON

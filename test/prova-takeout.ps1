@@ -104,7 +104,8 @@ try {
     New-Zip 'takeout-20260203T101010Z-001.zip' ([ordered]@{ "$anno/b.jpg" = 'b'; "$anno/c.xyz" = 'x' })
     New-Zip 'takeout-20260204T101010Z-001.zip' ([ordered]@{ "$anno/d.jpg" = 'd' })
     Invoke-El SideAction; Use-Zip 3
-    "nota -> $(Get-Testo SummaryNote)"
+    Assert-Uguale 'nota' (Get-Testo SummaryNote) 'Alla fine restano solo foto e video: i file zip importati vanno nel Cestino. Restano quelli che contengono anche dati di altri servizi Google. Restano quelli con file che non riconosco come foto o video.'
+    Save-Foto 'g4-zip-conservati'
     Import-Zip
     Assert-Uguale 'zip con altri dati' (Get-Zip) 'takeout-20260202T101010Z-001.zip, takeout-20260203T101010Z-001.zip'
     Remove-Item "$download\*"
