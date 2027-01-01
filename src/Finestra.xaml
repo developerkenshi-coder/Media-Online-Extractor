@@ -509,8 +509,9 @@
 
   <!-- Impostazioni del programma -->
   <Grid x:Name="SettingsOverlay" Background="#A61F2933" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-    <Border Width="430" Padding="30,24,30,22" CornerRadius="10" Background="{DynamicResource Paper}" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <StackPanel>
+    <Border Width="430" Margin="0,12" CornerRadius="10" Background="{DynamicResource Paper}" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+      <StackPanel Margin="30,24,30,22">
         <TextBlock Style="{StaticResource H1}" FontSize="21" Text="Impostazioni"/>
         <CheckBox x:Name="SetStartup" Margin="0,16,0,0"><TextBlock TextWrapping="Wrap" Text="Avvia con Windows, in background, e riprendi i download interrotti degli account ricordati"/></CheckBox>
         <TextBlock Style="{StaticResource Label}" Margin="0,16,0,6" Text="Aspetto"/>
@@ -520,8 +521,12 @@
         <TextBlock x:Name="SetLanguageNote" Style="{StaticResource Body}" Margin="0,6,0,0" FontSize="12.5" Visibility="Collapsed" Text="La lingua cambia alla prossima apertura."/>
         <Button x:Name="SetLog" Style="{StaticResource Link}" Margin="0,12,0,0" Content="Apri il registro"/>
         <TextBlock x:Name="SetVersion" Style="{StaticResource Body}" Margin="0,2,0,0" FontSize="12.5"/>
+        <TextBlock Style="{StaticResource Label}" Margin="0,18,0,4" Text="Sostieni il progetto"/>
+        <TextBlock Style="{StaticResource Body}" FontSize="12.5" TextWrapping="Wrap" Text="Il programma è gratis e resta gratis. Se ti è utile, puoi offrire un caffè a chi lo sviluppa."/>
+        <Button x:Name="SetDonate" Style="{StaticResource Link}" Margin="0,4,0,0" Content="Dona su Ko-fi"/>
         <Button x:Name="SetClose" Style="{StaticResource Primary}" Margin="0,18,0,0" Content="Fatto" IsCancel="True"/>
       </StackPanel>
+      </ScrollViewer>
     </Border>
   </Grid>
 

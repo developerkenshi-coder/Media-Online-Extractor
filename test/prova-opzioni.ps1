@@ -58,6 +58,15 @@ try {
 
     # --- impostazioni
     Invoke-El SettingsButton; Wait-Per { Get-El SetTheme }
+    Assert-Uguale 'sezione per donare' (Get-El SetDonate).Current.Name 'Dona su Ko-fi'
+    Start-Sleep -Milliseconds 300; Save-Foto 'o5-impostazioni'
+    # alla dimensione minima il riquadro scorre, non si taglia
+    $misure = $script:win.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern); $r = $script:win.Current.BoundingRectangle
+    $misure.Resize(900, 480); Start-Sleep -Milliseconds 400
+    $c = $script:win.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'SetClose')))
+    $c.SetFocus(); Start-Sleep -Milliseconds 400; Save-Foto 'o5-impostazioni-minima'
+    Assert-Uguale 'Fatto raggiungibile' $c.Current.IsOffscreen 'False'
+    $misure.Resize($r.Width, $r.Height); Start-Sleep -Milliseconds 400
     Switch-El SetStartup
     Assert-Uguale 'avvio con Windows' (Get-ItemProperty $registro).'Media Online Extractor Prova' "`"$((Resolve-Path $exe).Path)`" --background"
     Switch-El SetStartup
