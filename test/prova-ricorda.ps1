@@ -27,7 +27,7 @@ try {
 finally { Stop-Prova }
 $json = Get-Content "$dati\account.json" -Raw
 Assert-Uguale 'ricordati' ((($json | ConvertFrom-Json) | ForEach-Object Email) -join ', ') 'mario@example.com, luca@gmail.com'
-Assert-Uguale 'password su disco' ([bool](Get-ChildItem $dati -Recurse -File | Select-String -Pattern 'giusta' -Quiet)) 'False'
+Assert-Uguale 'file con la password' @(Get-ChildItem $dati -Recurse -File | Select-String -Pattern 'giusta' -List).Count '0'
 Assert-Uguale 'sessioni rimaste' (Get-Dati) 'account1'
 
 Start-Prova $exe

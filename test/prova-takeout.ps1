@@ -135,10 +135,10 @@ try {
     Remove-Item "$download\*"; Wait-Per { (Get-Testo ExportFound) -like 'Nessuno*' }
 
     # --- fermata e ripresa su un video grande
-    $a = [IO.Compression.ZipFile]::Open("$download\grande.tmp", 'Create')
-    $s = $a.CreateEntry("$anno/grande.mp4", 'Fastest').Open(); $m = New-Object byte[] (1MB)
+    $grande = [IO.Compression.ZipFile]::Open("$download\grande.tmp", 'Create')
+    $s = $grande.CreateEntry("$anno/grande.mp4", 'Fastest').Open(); $m = New-Object byte[] (1MB)
     foreach ($i in 1..3000) { $s.Write($m, 0, $m.Length) }
-    $s.Close(); $a.Dispose()
+    $s.Close(); $grande.Dispose()
     Move-Item "$download\grande.tmp" "$download\takeout-20260208T101010Z-001.zip"
     Use-Zip 1; Invoke-El StartButton
     Wait-Per { Get-ChildItem $dest -Recurse -Filter '*.takeout-part' } 10
