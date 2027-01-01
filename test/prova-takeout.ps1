@@ -181,7 +181,7 @@ try {
     Assert-Uguale 'zip64, conteggi' "$(Get-Testo CountTotal) / $(Get-Testo CountPhotos) / $(Get-Testo CountVideos)" '6 / 3 / 3'
     Import-Zip
     Assert-Uguale 'zip64, salvati' (Get-Testo ProgressSaved) 'File salvati ora: 6'
-    Assert-Uguale 'zip64, file' ((Get-ChildItem "$dest\2024\1[012]", "$dest\2024\Senza mese" -File | Where-Object Name -ne 'orfana.png' | ForEach-Object { $_.FullName.Substring($dest.Length + 6) } | Sort-Object) -join '|') '10\PXL_1.RAW-01.MP.COVER.mp4|10\tardi.jpg|11\PXL_2.MP.jpg|11\PXL_2.MP.mp4|12\grande à.jpg|Senza mese\IMG_7_MP.mov'
+    Assert-Uguale 'zip64, file' ((Get-ChildItem "$dest\2024\1[012]\*", "$dest\2024\Senza mese" -File | Where-Object Name -ne 'orfana.png' | ForEach-Object { $_.FullName.Substring($dest.Length + 6) } | Sort-Object) -join '|') '10\PXL_1.RAW-01.MP.COVER.mp4|10\tardi.jpg|11\PXL_2.MP.jpg|11\PXL_2.MP.mp4|12\grande à.jpg|Senza mese\IMG_7_MP.mov'
     Assert-Uguale 'zip64, contenuto' ([IO.File]::ReadAllText("$dest\2024\12\grande à.jpg") -ceq ('grande' * 500)) 'True'
     Assert-Uguale 'zip64, zip rimasti' (Get-Zip) ''
 
