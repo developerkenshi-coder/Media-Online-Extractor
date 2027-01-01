@@ -163,7 +163,7 @@ try {
     Assert-Uguale 'foto completata, di nuovo' (Get-Testo ProgressSaved) 'File salvati ora: 0'
 
     # --- zip grandi di Google: prima arriva solo la seconda parte, senza le date, poi tutte e due
-    $film = [byte[]](0, 0, 0, 24) + [Text.Encoding]::ASCII.GetBytes('ftypisom resto del video'); $mov = [byte[]](0, 0, 0, 20) + [Text.Encoding]::ASCII.GetBytes('ftypqt  resto')
+    $film = [byte[]]((0, 0, 0, 24) + [Text.Encoding]::ASCII.GetBytes('ftypisom resto del video')); $mov = [byte[]]((0, 0, 0, 20) + [Text.Encoding]::ASCII.GetBytes('ftypqt  resto'))
     $due = [ordered]@{ "$anno/tardi.jpg" = 'tardi'; "$anno/PXL_1.RAW-01.MP.COVER" = $film }
     New-Zip 'takeout-20260115T101010Z-002.zip' $due
     Invoke-El SideAction; Use-Zip 1; Import-Zip

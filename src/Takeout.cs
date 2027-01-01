@@ -338,7 +338,8 @@ namespace MediaOnlineExtractor
             }
             string nota = tolti == zip.Count ? T("I file zip sono nel Cestino: svuotalo per liberare spazio.")
                 : (tolti > 0 ? T("File zip nel Cestino: ") + tolti + ". " : "") + T("File zip conservati: ") + (zip.Count - tolti) + "." +
-                    (partiMancanti ? T(" Mancano delle parti dell'esportazione.") : altriServizi ? T(" Contengono anche dati di altri servizi Google.") : sconosciuti ? T(" Contengono file che non riconosco come foto o video.") : "");
+                    (partiMancanti ? T(" Mancano delle parti dell'esportazione.") : "") + (altriServizi ? T(" Contengono anche dati di altri servizi Google.") : "") +
+                    (sconosciuti ? T(" Contengono file che non riconosco come foto o video.") : "");
             if (senzaData > 0) nota += T(" Foto e video senza la data di Google: ") + Account.N(senzaData) + T(", in \"Senza mese\" o \"Senza data\".");
             return nota;
         }
