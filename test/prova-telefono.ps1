@@ -34,8 +34,8 @@ function Get-Conteggi { "$(Get-Testo CountTotal) / $(Get-Testo CountPhotos) / $(
 function Import-Telefono($titolo = 'Tutto scaricato') { Invoke-El StartButton; Wait-Per { (Get-Testo ProgressTitle) -eq $titolo } 60 }
 
 # --- le interfacce di Windows rispondono, anche senza un telefono vero
-$a = [Reflection.Assembly]::LoadFrom((Resolve-Path $exe))
-$wpd = $a.GetType('MediaOnlineExtractor.Wpd')
+$programmaDiProva = [Reflection.Assembly]::LoadFrom((Resolve-Path $exe))
+$wpd = $programmaDiProva.GetType('MediaOnlineExtractor.Wpd')
 $nascosti = [Reflection.BindingFlags]'Static, Instance, Public, NonPublic'
 "telefoni veri collegati -> $($wpd.GetMethod('Elenco', $nascosti).Invoke($null, @()).Count)"
 $valori = $wpd.GetMethod('Presentazione', $nascosti).Invoke($null, @())
