@@ -1,45 +1,80 @@
+<div align="center">
+
+<img src="docs/icona.png" width="96" alt="">
+
 # Media Online Extractor
 
-Programma portable per Windows che scarica foto e video da iCloud e da Google Foto, anche da più account insieme, e li copia da un telefono Android o da un iPhone collegato con il cavo. Per iCloud usa [icloudpd](https://github.com/icloud-photos-downloader/icloud_photos_downloader); per Google Foto importa le esportazioni ufficiali di [Google Takeout](https://takeout.google.com).
+**Tutte le tue foto e i tuoi video sul PC, in ordine per anno e mese.**<br>
+Da iCloud, da Google Foto e dal telefono, con un solo programma per Windows.
 
-> Progetto indipendente, non realizzato, approvato o sponsorizzato da Apple o da Google. Apple e iCloud sono marchi di Apple Inc.; Google e Google Foto sono marchi di Google LLC.
+[![Scarica l'ultima versione per Windows](https://img.shields.io/badge/Scarica_l'ultima_versione-Windows_10_e_11-0F766E?style=for-the-badge)](https://github.com/developerkenshi-coder/Media-Online-Extractor/releases/latest/download/Media.Online.Extractor.exe)
 
-![Due account in download insieme](docs/schermata.png)
+[![Versione](https://img.shields.io/github/v/release/developerkenshi-coder/Media-Online-Extractor?label=versione&color=0F766E)](https://github.com/developerkenshi-coder/Media-Online-Extractor/releases/latest)
+[![Prove](https://img.shields.io/github/actions/workflow/status/developerkenshi-coder/Media-Online-Extractor/crea-exe.yml?branch=main&label=prove)](https://github.com/developerkenshi-coder/Media-Online-Extractor/actions/workflows/crea-exe.yml)
+[![Licenza MIT](https://img.shields.io/badge/licenza-MIT-0F766E)](LICENSE)
+[![Sostieni il progetto su Ko-fi](https://img.shields.io/badge/Ko--fi-sostieni_il_progetto-FF6433?logo=kofi&logoColor=white)](https://ko-fi.com/kenshi1299)
+
+[Come iniziare](#come-iniziare) · [Cosa fa](#cosa-fa) · [Guide](#guide) · [Privacy](#password-e-privacy) · [Per chi sviluppa](#per-chi-sviluppa)
+
+<img src="docs/schermata.png" width="820" alt="Due account iCloud in download insieme, con la percentuale nella nuvola">
+
+</div>
+
+## Come iniziare
+
+1. **[Scarica l'exe](https://github.com/developerkenshi-coder/Media-Online-Extractor/releases/latest/download/Media.Online.Extractor.exe)**: è un file solo e non si installa. Serve Windows 10 o 11 a 64 bit.
+2. **Aprilo.** Non ha una firma digitale: se Windows mostra un avviso, scegli "Ulteriori informazioni", poi "Esegui comunque".
+3. **Scegli da dove prendere le foto:**
+
+| | Che cosa serve | Quando conviene |
+|---|---|---|
+| **iCloud** | Email, password e codice a due fattori | Le foto sono su iCloud |
+| **Google Foto** | Gli zip di [Google Takeout](https://takeout.google.com) | Le foto sono su Google, anche se non più sul telefono |
+| **Telefono** | Il cavo USB, Android o iPhone | Le foto sono sul telefono: è la via più veloce |
+
+> [!NOTE]
+> Il programma copia soltanto: **non cancella e non modifica nulla** su iCloud, su Google Foto o sul telefono.
+
+<div align="center">
+<img src="docs/prima-pagina.png" width="410" alt="Prima pagina: email e scelta tra iCloud e Google Foto">
+<img src="docs/telefono.png" width="410" alt="Importazione da un telefono Android completata">
+</div>
 
 ## Cosa fa
 
-- Riconosce il servizio dall'email: Gmail è Google, per i domini aziendali guarda chi gestisce la posta, il resto è iCloud. La scelta si può correggere, perché un account Apple può usare un indirizzo Gmail.
-- iCloud: accesso con email, password e codice a due fattori, anche via SMS.
-- Google Foto: importa gli zip di Takeout con date e nomi originali, senza doppioni degli album.
-- Telefono Android o iPhone: un pulsante, il cavo USB e copia tutte le foto e i video che ci sono sopra.
-- Totale degli elementi, diviso in foto e video, prima di scaricare.
-- Più account in parallelo, fino a 20, ognuno con la sua cartella.
-- Foto e video ordinati in `Anno\Mese`.
-- Avanzamento da 0 a 100%, con stop e ripresa: i file già scaricati vengono saltati.
-- iCloud: solo foto o solo video, un periodo, singoli album, librerie condivise.
-- Controllo delle foto nuove di iCloud da ogni 30 minuti a ogni giorno; per Google, importazione automatica delle nuove esportazioni.
+**Mette in ordine**
+- Foto e video divisi in `Anno\Mese`, con data e nome originali e senza doppioni.
+- Cartelle separate per WhatsApp, Telegram, Instagram e altre app, dai telefoni Android.
 - Data di scatto scritta nelle foto JPEG che non l'hanno; per Google anche posizione e descrizione. L'immagine non viene ricompressa.
-- Avviso prima di partire se lo spazio sul disco sembra poco.
-- Account ricordati alla riapertura, con una casella per ognuno.
-- Lavoro in background, con l'icona vicino all'orologio e un avviso quando un download finisce o serve il tuo intervento.
-- Avvio con Windows, se richiesto, con ripresa dei download interrotti.
+
+**Scarica quello che vuoi**
+- Totale di foto e video prima di partire, e un avviso se lo spazio sul disco sembra poco.
+- Da iCloud: solo foto o solo video, un periodo, singoli album, librerie condivise.
+- Fino a 20 account insieme, ognuno con la sua cartella.
+
+**Lavora da solo**
+- Stop e ripresa: i file già scaricati vengono saltati.
+- Controllo delle foto nuove di iCloud, da ogni 30 minuti a ogni giorno, e importazione automatica delle nuove esportazioni di Google.
+- Lavoro in background con un avviso quando un download finisce o serve il tuo intervento, e avvio con Windows se lo chiedi.
+- Account e telefoni ricordati alla riapertura, con una casella per ognuno.
+
+**È comodo da usare**
+- Riconosce il servizio dall'email: Gmail è Google, per i domini aziendali guarda chi gestisce la posta, il resto è iCloud. La scelta si può correggere, perché un account Apple può usare un indirizzo Gmail.
 - Italiano e inglese, tema chiaro e scuro, avviso quando esce una versione nuova.
 
-Non cancella e non modifica nulla su iCloud, su Google Foto o sul telefono.
+## Guide
 
-## Uso
-
-Serve Windows 10 o 11 a 64 bit. Scarica `Media Online Extractor.exe` dalle Releases e aprilo: non richiede installazione.
-
-L'exe non ha una firma digitale. Se Windows mostra un avviso, scegli "Ulteriori informazioni", poi "Esegui comunque".
-
-### iCloud
+<details>
+<summary><b>iCloud</b></summary>
 
 Sull'iPhone, in Impostazioni > nome > iCloud, deve essere attivo "Accedi ai dati di iCloud sul web". Con la "Protezione avanzata dei dati" Apple chiede anche un consenso: il programma lo dice e tu lo approvi su iPhone, iPad o Mac. Scade dopo un po', quindi può servire di nuovo.
 
 "Opzioni", nel riepilogo, sceglie tipo, periodo, album e librerie condivise. Una foto presente sia nella libreria sia in un album viene scaricata una volta sola.
 
-### Google Foto
+</details>
+
+<details>
+<summary><b>Google Foto</b></summary>
 
 Dal 2025 Google non permette più ai programmi di leggere tutta la libreria: l'unica via ufficiale e completa è Takeout.
 
@@ -53,7 +88,10 @@ A importazione riuscita gli zip vanno nel Cestino. Restano dove sono se qualcosa
 
 Per le foto nuove serve un'altra esportazione: quelle già importate vengono saltate. Takeout può crearne una ogni due mesi per un anno: con "Importa da solo le nuove esportazioni", in "Opzioni", basta scaricarle. L'importazione parte quando i file sono fermi da 10 minuti.
 
-### Telefono
+</details>
+
+<details>
+<summary><b>Telefono Android o iPhone</b></summary>
 
 È la via più veloce quando le foto sono sul telefono: niente accessi e niente attese di Google.
 
@@ -61,7 +99,20 @@ Per le foto nuove serve un'altra esportazione: quelle già importate vengono sal
 2. Android: apri la notifica della connessione USB e scegli "Trasferimento di file". iPhone: tocca "Autorizza".
 3. Il programma trova il telefono da solo e conta foto e video. Scegli la cartella e premi "Importa tutto".
 
-Su Android legge `DCIM`, `Pictures`, `Movies`, `Download` e le immagini e i video di WhatsApp e Telegram, sulla memoria interna e sulla scheda; su iPhone tutto quello che il telefono mostra a Windows. I file arrivano così come sono. Le foto delle app vanno in cartelle a parte, sempre divise per anno e mese: `WhatsApp\Ricevute`, `WhatsApp\Mandate`, `Telegram`, `Instagram` e così via. Solo WhatsApp tiene separate quelle inviate, e su iPhone Windows non vede da quale app arriva una foto. Alla volta successiva copia solo quelli nuovi. Se il cavo si stacca, ricollegalo e premi "Riprendi".
+Su Android legge `DCIM`, `Pictures`, `Movies`, `Download` e le immagini e i video di WhatsApp e Telegram, sulla memoria interna e sulla scheda; su iPhone tutto quello che il telefono mostra a Windows. I file arrivano così come sono. Alla volta successiva copia solo quelli nuovi. Se il cavo si stacca, ricollegalo e premi "Riprendi".
+
+Su Android le foto delle app vanno in cartelle a parte:
+
+```text
+Foto dal telefono
+├── 2024\03                     fotocamera, schermate e tutto il resto
+├── WhatsApp\Ricevute\2024\03
+├── WhatsApp\Mandate\2024\03
+├── Telegram\2024\03
+└── Instagram\2024\03
+```
+
+Solo WhatsApp tiene separate le foto inviate. Su iPhone Windows non vede da quale app arriva una foto.
 
 Copia quello che è davvero sul telefono:
 
@@ -71,13 +122,26 @@ Copia quello che è davvero sul telefono:
 
 Le edizioni N di Windows hanno bisogno del Media Feature Pack.
 
-### Chiusura e background
+</details>
+
+<details>
+<summary><b>Chiusura e background</b></summary>
 
 La "X" chiede se tenere il programma in background o chiuderlo del tutto. In background i download continuano; un doppio clic sull'icona, o un nuovo avvio dell'exe, riapre la finestra. Con "Avvia con Windows", in "Impostazioni", il programma riparte da solo in background e continua i download interrotti degli account ricordati.
 
-Usalo solo con il tuo account o con il consenso di chi ne è titolare.
+</details>
 
 ## Password e privacy
+
+- **Password Apple:** va solo ad Apple e non viene salvata.
+- **Password Google:** il programma non la chiede e non la vede. L'accesso avviene nel browser.
+- **Telefono:** viene aperto in sola lettura.
+- **Foto:** vanno solo nella cartella che scegli tu.
+
+Usa il programma solo con il tuo account o con il consenso di chi ne è titolare.
+
+<details>
+<summary><b>Tutti i dettagli: che cosa resta sul computer e che cosa esce</b></summary>
 
 - L'accesso a Google avviene solo nel browser: il programma non chiede e non vede la password.
 - La password iCloud va solo ad Apple, tramite icloudpd. Non viene salvata, non compare sulla riga di comando e il programma la dimentica appena l'accesso è riuscito.
@@ -89,7 +153,12 @@ Usalo solo con il tuo account o con il consenso di chi ne è titolare.
 - Per riconoscere un indirizzo aziendale il programma chiede al DNS chi gestisce la posta del dominio: parte solo il dominio, mai l'indirizzo.
 - All'avvio, e poi una volta al giorno, chiede a GitHub qual è l'ultima versione. Non invia altro e non scarica nulla da solo.
 
-## Creare l'exe
+</details>
+
+## Per chi sviluppa
+
+<details>
+<summary><b>Creare l'exe</b></summary>
 
 Su Windows, senza installare nulla:
 
@@ -101,7 +170,10 @@ Lo script scarica icloudpd 1.37.1 dalla pagina ufficiale, ne controlla l'impront
 
 Da Mac o Linux non si può compilare. Ci pensa GitHub Actions: a ogni push crea l'exe ed esegue le prove. L'exe si scarica dalla scheda Actions. Con un tag come `v2.0.0` lo pubblica anche nelle Releases.
 
-## Prove
+</details>
+
+<details>
+<summary><b>Prove automatiche</b></summary>
 
 Le prove guidano la finestra vera con un finto icloudpd, finte esportazioni di Takeout e telefoni finti, senza account veri. Vanno eseguite una alla volta, su un PC Windows con lo schermo attivo:
 
@@ -119,7 +191,10 @@ powershell -ExecutionPolicy Bypass -File test\prova-testi.ps1
 
 `prova-flusso.ps1` accetta anche uno scenario: `adp`, `adpscade`, `falliti`, `pieno`, `caduta`, `ogniora`.
 
-## Struttura
+</details>
+
+<details>
+<summary><b>Struttura del codice</b></summary>
 
 | File | Contenuto |
 |---|---|
@@ -136,6 +211,16 @@ powershell -ExecutionPolicy Bypass -File test\prova-testi.ps1
 | `src/Scena.cs` | Animazione della nuvola |
 | `src/SceltaCartella.cs` | Finestra per scegliere la cartella |
 
+</details>
+
+## Sostieni il progetto
+
+Il programma è gratis. Se ti è utile, puoi offrire un caffè a chi lo sviluppa: **[ko-fi.com/kenshi1299](https://ko-fi.com/kenshi1299)**.
+
+Hai trovato un problema? [Apri una segnalazione](https://github.com/developerkenshi-coder/Media-Online-Extractor/issues), senza password né dati personali.
+
 ## Licenza
 
-[MIT](LICENSE). L'exe contiene icloudpd, anch'esso MIT: vedi [LICENZE-TERZE-PARTI.md](LICENZE-TERZE-PARTI.md).
+[MIT](LICENSE). Per iCloud l'exe contiene [icloudpd](https://github.com/icloud-photos-downloader/icloud_photos_downloader), anch'esso MIT: vedi [LICENZE-TERZE-PARTI.md](LICENZE-TERZE-PARTI.md).
+
+Progetto indipendente, non realizzato, approvato o sponsorizzato da Apple o da Google. Apple e iCloud sono marchi di Apple Inc.; Google e Google Foto sono marchi di Google LLC.
