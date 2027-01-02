@@ -447,8 +447,11 @@ private struct PaginaRiepilogo: View {
     private var riassunto: String {
         let s = a.scelte
         if a.daImportare { return s.automatico ? T("Importo da solo le nuove esportazioni") : "" }
-        return ([[T("Foto e video"), T("Solo foto"), T("Solo video")][s.tipo.rawValue]] + (s.dal.map { [T("dal ") + Giorno.breve($0)] } ?? []) + (s.al.map { [T("al ") + Giorno.breve($0)] } ?? [])
-            + (s.tuttaLaLibreria ? [] : s.fonti.map { nomeFonte(a, $0) })).joined(separator: ", ")
+        var parti = [[T("Foto e video"), T("Solo foto"), T("Solo video")][s.tipo.rawValue]]
+        if let d = s.dal { parti.append(T("dal ") + Giorno.breve(d)) }
+        if let d = s.al { parti.append(T("al ") + Giorno.breve(d)) }
+        if !s.tuttaLaLibreria { parti += s.fonti.map { nomeFonte(a, $0) } }
+        return parti.joined(separator: ", ")
     }
 
     private nonisolated static func informazioni(_ p: String) -> String {

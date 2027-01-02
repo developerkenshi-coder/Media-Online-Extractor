@@ -74,7 +74,7 @@ jobs:
         mac: [macos-15, macos-15-intel, macos-26]
     steps:
       - uses: actions/checkout@v5
-      - run: mac/prova.sh
+      - run: DEVELOPER_DIR=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1) mac/prova.sh
 
   app-mac:
     runs-on: macos-26
