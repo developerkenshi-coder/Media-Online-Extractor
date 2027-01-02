@@ -153,7 +153,10 @@ enum Metadati {
         }
 
         mutating func scrivi(_ campi: [Campo], _ seguente: Int) -> Int {
-            aggiungi(byte(campi.count, 2) + campi.sorted { $0.tag < $1.tag }.flatMap { byte($0.tag, 2) + byte($0.tipo, 2) + byte($0.quanti, 4) + $0.valore } + byte(seguente, 4))
+            var b = byte(campi.count, 2)
+            for c in campi.sorted(by: { $0.tag < $1.tag }) { b += byte(c.tag, 2); b += byte(c.tipo, 2); b += byte(c.quanti, 4); b += c.valore }
+            b += byte(seguente, 4)
+            return aggiungi(b)
         }
 
         mutating func cambia(_ radice: inout [Campo], _ tag: Int, _ sotto: [Campo]) {
