@@ -1,6 +1,6 @@
 # Licenze di terze parti
 
-`Media Online Extractor.exe` contiene, senza modifiche, l'eseguibile ufficiale di icloudpd 1.37.1 per Windows.
+Media Online Extractor contiene, senza modifiche, l'eseguibile ufficiale di icloudpd 1.37.1 per Windows, Mac Apple Silicon o Mac Intel, a seconda della versione.
 
 ## icloudpd
 
