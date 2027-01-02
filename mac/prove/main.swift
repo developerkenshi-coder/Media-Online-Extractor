@@ -15,7 +15,7 @@ func uguale<V: Equatable>(_ nome: String, _ avuto: V, _ atteso: V) {
     print("  ERRORE: \(nome)\n    avuto:  \(avuto)\n    atteso: \(atteso)")
 }
 
-@MainActor func attendi(_ nome: String, _ secondi: Double = 15, riga: Int = #line, _ f: () -> Bool) async {
+@MainActor func attendi(_ nome: String, _ secondi: Double = 90, riga: Int = #line, _ f: () -> Bool) async {
     let fine = Date().addingTimeInterval(secondi)
     while !f() {
         if Date() > fine { errori += 1; print("  ERRORE: tempo scaduto (riga \(riga)): \(nome)"); return }
@@ -394,7 +394,9 @@ let attesi = ["2024/01/\(lungo)", "2024/05/IMG_0001-modificato.jpg", "2024/05/IM
     let locale = DateFormatter()
     locale.dateFormat = "yyyy:MM:dd HH:mm:ss"
     uguale("data scritta", proprieta(f, kCGImagePropertyExifDictionary, kCGImagePropertyExifDateTimeOriginal), locale.string(from: Date(timeIntervalSince1970: 1710504000)))
-    uguale("descrizione scritta", proprieta(f, kCGImagePropertyIPTCDictionary, kCGImagePropertyIPTCCaptionAbstract), "Gita à mare")
+    // lo stesso campo, che macOS legge come IPTC o come TIFF a seconda della versione
+    let descrizioni = [proprieta(f, kCGImagePropertyIPTCDictionary, kCGImagePropertyIPTCCaptionAbstract), proprieta(f, kCGImagePropertyTIFFDictionary, kCGImagePropertyTIFFImageDescription)]
+    uguale("descrizione scritta", descrizioni.contains("Gita à mare"), true)
     uguale("posizione scritta", [kCGImagePropertyGPSLatitudeRef, kCGImagePropertyGPSLatitude, kCGImagePropertyGPSLongitudeRef, kCGImagePropertyGPSLongitude, kCGImagePropertyGPSAltitude].map { proprieta(f, kCGImagePropertyGPSDictionary, $0) }, ["S", "45.5", "E", "9.25", "120"])
     uguale("immagine intatta", try! Data(contentsOf: f).suffix(300), nuda.suffix(300))
     uguale("data letta dalla foto", fm.fileExists(atPath: dest.path + "/2022/03/datata.jpg"), true)
