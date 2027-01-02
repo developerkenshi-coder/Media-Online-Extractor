@@ -1113,8 +1113,9 @@ namespace MediaOnlineExtractor
         static string Spiega(string e)
         {
             e = e ?? "";
-            if (e.Contains("-20101") || e.Contains("Invalid email/password")) return T("Email o password non corretti.");
+            if (e.Contains("-20101")) return T("Email o password non corretti.");
             if (e.Contains("-20209") || Regex.IsMatch(e, "locked", RegexOptions.IgnoreCase)) return T("Apple ha bloccato l'account per sicurezza. Va sbloccato su iforgot.apple.com.");
+            if (e.Contains("Invalid email/password")) return T("Email o password non corretti."); // dopo: Apple scrive così anche per un account bloccato
             if (e.Contains("ACCESS_DENIED") || e.Contains("Advanced Data Protection"))
                 return T("Apple nega l'accesso alle foto. Su iPhone: Impostazioni > nome > iCloud. Attiva \"Accedi ai dati di iCloud sul web\", poi riprova e approva la richiesta che arriva sul telefono.");
             if (e.Contains("Web access to iCloud data is disabled")) return T("Su iPhone attiva Impostazioni > nome > iCloud > \"Accedi ai dati di iCloud sul web\", poi riprova.");
