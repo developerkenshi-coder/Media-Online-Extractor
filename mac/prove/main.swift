@@ -240,7 +240,7 @@ func proprieta(_ u: URL, _ gruppo: CFString, _ nome: CFString) -> String {
     uguale("poco spazio", a.erroreRiepilogo?.hasPrefix("Lo spazio potrebbe non bastare: servono circa 0,2 GB e sono liberi 0,0 GB."), true)
     await a.scarica()
     uguale("seconda pressione", a.passo == .download, true)
-    unsetenv("FINTO_SPAZIO")
+    setenv("FINTO_SPAZIO", "900000000000", 1)
     await e.chiudi()
 }
 

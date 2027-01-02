@@ -31,7 +31,7 @@ una() {
     cp mac/prove/motore-finto.py "$l/motore"
     [ "$1" != flusso ] || xattr -w com.apple.quarantine "0081;00000000;Safari;" "$l/motore" # come nell'app scaricata da Internet
     FINTO_DATI="$l/dati" FINTO_DOWNLOAD="$l/download" FINTO_CESTINO="$l/cestino" FINTO_TELEFONO="$l/cavo" FINTO_IMMAGINI="$l/immagini" FINTO_LAVORO="$l/lavoro" \
-        FINTO_TRACCIA="$l/traccia" FINTO_MOTORE="$l/motore" FINTO_ZIP="$PWD/mac/prove/crea-zip.py" FINTO_ATTESA=1 "$lavoro/prova" "$1" > "$l/esito" 2>&1
+        FINTO_TRACCIA="$l/traccia" FINTO_MOTORE="$l/motore" FINTO_ZIP="$PWD/mac/prove/crea-zip.py" FINTO_ATTESA=1 FINTO_SPAZIO=900000000000 "$lavoro/prova" "$1" > "$l/esito" 2>&1
 }
 [ $# -gt 0 ] || set -- varie flusso scenari periodico insieme opzioni ricorda google telefono
 for g in "$@"; do una "$g" & pid+=($!); done
